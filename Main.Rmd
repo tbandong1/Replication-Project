@@ -1,0 +1,315 @@
+---
+title: "Replicating Nunn & Qian (2014), Tables 1–4"
+subtitle: "US Food Aid and Civil Conflict, *AER* 104(6)"
+output: html_document
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(haven)
+library(dplyr)
+library(fixest)
+library(knitr)
+```
+
+## Data
+
+```{r data}
+months <- c("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+wvars  <- c(paste0("all_Precip_", months), paste0("all_Temp_", months))
+lag1   <- function(x, t) x[match(t - 1, t)]                       # Stata L.x (gaps -> NA)
+
+nq <- read_dta("FAid_Final.dta") %>%
+  zap_labels() %>%                                                # one row per country-year
+  mutate(across(c(wheat_aid, US_wheat_production), ~ .x / 1000),  # thousands of tonnes
+         across(all_of(wvars), ~ .x * fadum_avg, .names = "{.col}_faavg")) %>%
+  group_by(obs) %>%
+  mutate(us_wheat_lag    = lag1(US_wheat_production, year),
+         any_war_lag     = lag1(any_war, year),                   # lagged DVs for Table 4
+         intra_state_lag = lag1(intra_state, year),
+         inter_state_lag = lag1(inter_state, year)) %>%
+  ungroup() %>%
+  filter(between(year, 1971, 2006)) %>%
+  mutate(instrument = us_wheat_lag * fadum_avg) %>%               # shock x exposure
+  group_by(risocode) %>%
+  mutate(ln_rgdpch_avg = mean(ln_rgdpch, na.rm = TRUE)) %>%
+  ungroup() %>%
+  mutate(US_income               = if_else(USA_rgdpch > 0, log(USA_rgdpch), NA_real_),
+         oil_fadum_avg           = oil_price_2011_USD * fadum_avg,
+         US_income_fadum_avg     = US_income * fadum_avg,
+         US_democ_pres_fadum_avg = US_president_democ * fadum_avg,
+         trend                   = year - 1970,
+         region_id               = as.integer(factor(wb_region)),
+         across(c(any_war, intra_state, inter_state), ~ 1000 * .x, .names = "{.col}_x1000"))  # Panel B scale
+
+# Country characteristics x year dummies (x_y2 ... x_y36) for Tables 2 and 4,
+# and x linear time trend (x_t) for Table 3
+ints <- c(gdp = "ln_rgdpch_avg", usmil = "real_usmilaid_avg", usec = "real_us_nonfoodaid_ecaid_avg",
+          rcereal = "recipient_pc_cereals_prod_avg", rimport = "cereal_pc_import_quantity_avg")
+for (p in names(ints)) {
+  for (k in 2:36) nq[[paste0(p, "_y", k)]] <- nq[[ints[[p]]]] * (nq$year == 1970 + k)
+  nq[[paste0(p, "_t")]] <- nq[[ints[[p]]]] * nq$trend
+}
+
+# Region-specific linear time trends (Table 3 replaces region-year FE with these)
+for (r in sort(unique(nq$region_id))) nq[[paste0("rtrend_", r)]] <- nq$trend * (nq$region_id == r)
+rtrend <- grep("^rtrend_", names(nq), value = TRUE)
+
+yfe <- function(p) paste0(p, "_y", 2:36)
+
+# Cumulative control sets, Tables 2 and 4 (interacted with avg. prob. of any US food aid)
+c2 <- c("oil_fadum_avg", "US_income_fadum_avg", "US_democ_pres_fadum_avg")
+c3 <- c(c2, wvars, paste0(wvars, "_faavg"))
+c4 <- c(c3, yfe("usmil"), yfe("usec"), yfe("gdp"))
+c5 <- c(c4, yfe("rcereal"), yfe("rimport"))
+
+# Cumulative control sets, Table 3 (uninteracted)
+u1 <- rtrend
+u2 <- c(u1, "oil_price_2011_USD", "US_income", "US_president_democ")
+u3 <- c(u2, wvars)
+u4 <- c(u3, "usmil_t", "usec_t", "gdp_t")
+u5 <- c(u4, "rcereal_t", "rimport_t")
+
+# Estimation sample: the paper's 4,089 obs, same rows in every column (Table 4 loses 18 more to the lag)
+nq <- nq %>% filter(if_all(all_of(c("any_war", "intra_state", "inter_state", "wheat_aid", "instrument", c5, u5)),
+                           ~ !is.na(.x)))
+```
+
+## Estimation helpers
+
+Each column runs the four regressions in the paper's panels: OLS, reduced
+form (outcome × 1,000), 2SLS and first stage. All use country fixed effects
+and cluster by country. The small-sample settings match Stata: `reg` for OLS,
+first stage and reduced form; `ivreg2` for 2SLS.
+
+```{r helpers}
+ssc_reg <- ssc(adj = TRUE,  fixef.K = "full", cluster.adj = TRUE)
+ssc_iv  <- ssc(adj = FALSE, fixef.K = "full", cluster.adj = FALSE)
+setFixest_estimation(fixef.rm = "none", fixef.tol = 1e-10)
+
+spec <- function(dv, ctrl = NULL, lag = FALSE)
+  list(dv = dv, ctrl = c(if (lag) paste0(dv, "_lag"), ctrl))
+
+fit_col <- function(s, z, fe, data = nq) {
+  rhs <- paste(c("1", s$ctrl), collapse = " + ")
+  fml <- function(lhs, x) as.formula(paste(lhs, "~", x, "+", rhs, "|", fe))
+  list(ols = feols(fml(s$dv, "wheat_aid"),             data = data, cluster = ~risocode, ssc = ssc_reg),
+       rf  = feols(fml(paste0(s$dv, "_x1000"), z),     data = data, cluster = ~risocode, ssc = ssc_reg),
+       fs  = feols(fml("wheat_aid", z),                data = data, cluster = ~risocode, ssc = ssc_reg),
+       iv  = feols(as.formula(paste(s$dv, "~", rhs, "|", fe, "| wheat_aid ~", z)),
+                   data = data, cluster = ~risocode, ssc = ssc_iv),
+       zres = resid(feols(fml(z, "1"), data = data)))           # instrument net of controls, for AR
+}
+
+# Kleibergen-Paap F with ivreg2's scaling (N-L)/N * (G-1)/G, as reported in the paper
+kp_f <- function(iv) {
+  refs <- suppressMessages(attr(fixef(iv), "references"))
+  L    <- sum(!is.na(coef(iv))) + sum(iv$fixef_sizes) - sum(refs) - 1
+  N    <- nobs(iv); G <- iv$fixef_sizes[["risocode"]]
+  unname(fitstat(iv, "ivwald1")[[1]]$stat) * (N - L) / N * (G - 1) / G
+}
+
+# Anderson-Rubin confidence set (cluster-robust), from the reduced form and first stage:
+# all b with (pi_y - b pi_x)^2 <= crit * Var(pi_y - b pi_x)
+ar_ci <- function(m, z, level = 0.90) {
+  zt  <- m$zres; szz <- sum(zt^2); g <- nq$risocode[obs(m$fs)]
+  py  <- coef(m$rf)[[z]] / 1000; px <- coef(m$fs)[[z]]
+  sy  <- rowsum(zt * resid(m$rf) / 1000, g); sx <- rowsum(zt * resid(m$fs), g)
+  Vyy <- sum(sy^2) / szz^2; Vxx <- sum(sx^2) / szz^2; Vxy <- sum(sy * sx) / szz^2
+  crit <- qchisq(level, 1)
+  a <- px^2 - crit * Vxx; b <- -2 * (py * px - crit * Vxy); k <- py^2 - crit * Vyy
+  disc <- b^2 - 4 * a * k
+  if (disc < 0) return(if (a < 0) "(-Inf, Inf)" else "empty")
+  r <- sort((-b + c(-1, 1) * sqrt(disc)) / (2 * a))
+  if (a > 0) sprintf("[%.5f, %.5f]", r[1], r[2])
+  else       sprintf("(-Inf, %.5f] U [%.5f, Inf)", r[1], r[2])
+}
+
+# Table cells
+stars <- function(p) ifelse(p < 0.01, "***", ifelse(p < 0.05, "**", ifelse(p < 0.10, "*", "")))
+cell  <- function(m, v, d = 5)
+  sprintf(paste0("%.", d, "f%s (%.", d, "f)"), coef(m)[[v]], stars(pvalue(m)[[v]]), se(m)[[v]])
+
+dv_lab <- c(any_war = "Any conflict", intra_state = "Intrastate", inter_state = "Interstate")
+yn     <- function(cols) ifelse(seq_len(7) %in% cols, "Yes", "")
+
+make_table <- function(fits, specs, z, ctrl_rows, d_fs = 5, ar = FALSE) {
+  col  <- function(f) vapply(fits, f, character(1))
+  rows <- c(
+    list("Dependent variable"                 = unname(dv_lab[vapply(specs, `[[`, "", "dv")]),
+         "**Panel A. OLS**: US wheat aid"     = col(function(m) cell(m$ols, "wheat_aid")),
+         "**Panel B. Reduced form (×1,000)**" = col(function(m) cell(m$rf, z)),
+         "**Panel C. 2SLS**: US wheat aid"    = col(function(m) cell(m$iv, "fit_wheat_aid"))),
+    if (ar) list("AR 90% confidence set"      = col(function(m) ar_ci(m, z))),
+    list("**Panel D. First stage**"           = col(function(m) cell(m$fs, z, d_fs)),
+         "Kleibergen-Paap F"                  = col(function(m) sprintf("%.2f", kp_f(m$iv))),
+         "Observations"                       = col(function(m) format(nobs(m$iv), big.mark = ",")),
+         "Country FE"                         = yn(1:7)),
+    ctrl_rows)
+  tab <- do.call(rbind, rows)
+  colnames(tab) <- paste0("(", 1:7, ")")
+  tab
+}
+```
+
+## Table 1: Descriptive statistics
+
+```{r table1}
+t1 <- nq %>%
+  mutate(onset_nc  = if_else(intra_state_lag != 1 | is.na(intra_state_lag), intra_state_onset, NA_real_),
+         onset_hz  = if_else(intra_state_lag == 0 & !is.na(peace_dur), intra_state_onset, NA_real_),
+         offset_hz = if_else(intra_state_lag == 1 & !is.na(intra_state_dur), intra_state_offset, NA_real_))
+
+t1_vars <- c("Any conflict"                                                  = "any_war",
+             "Intrastate conflict"                                           = "intra_state",
+             "Interstate conflict"                                           = "inter_state",
+             "Onset of intrastate conflict (all observations)"               = "intra_state_onset",
+             "Onset of intrastate conflict (following no conflict only)"     = "onset_nc",
+             "Onset of intrastate conflict (hazard model sample)"            = "onset_hz",
+             "Offset of intrastate conflict (hazard model sample)"           = "offset_hz",
+             "US wheat aid (1,000 MT)"                                       = "wheat_aid",
+             "Frequency of receiving any US food aid"                        = "fadum_avg",
+             "Lagged US wheat production (1,000 MT)"                         = "us_wheat_lag")
+
+table1 <- data.frame(
+  Observations = sapply(t1_vars, function(v) sum(!is.na(t1[[v]]))),
+  Mean         = sapply(t1_vars, function(v) mean(t1[[v]], na.rm = TRUE)),
+  SD           = sapply(t1_vars, function(v) sd(t1[[v]],   na.rm = TRUE)),
+  row.names    = names(t1_vars))
+
+kable(table1, digits = 3, format.args = list(big.mark = ","),
+      caption = "Table 1: Descriptive statistics (country-years, 1971–2006)")
+```
+
+## Table 2: Food aid and conflict, instrument = lagged US wheat production × avg. prob. of any US food aid
+
+Fixed effects: country and region × year.
+
+```{r table2}
+t2_specs <- list(spec("any_war"), spec("any_war", c2), spec("any_war", c3), spec("any_war", c4),
+                 spec("any_war", c5), spec("intra_state", c5), spec("inter_state", c5))
+t2_fits  <- lapply(t2_specs, fit_col, z = "instrument", fe = "risocode + year^wb_region")
+
+ctrl_rows_t2 <- list(
+  "Region-year FE"                                        = yn(1:7),
+  "US real per capita GDP × avg. prob. of any US food aid" = yn(2:7),
+  "US Democratic president × avg. prob."                  = yn(2:7),
+  "Oil price × avg. prob."                                = yn(2:7),
+  "Monthly recipient temperature and precipitation"       = yn(3:7),
+  "Monthly weather × avg. prob."                          = yn(3:7),
+  "Avg. US military aid × year FE"                        = yn(4:7),
+  "Avg. US economic aid (net of food aid) × year FE"      = yn(4:7),
+  "Avg. recipient per capita GDP × year FE"               = yn(4:7),
+  "Avg. recipient cereal imports × year FE"               = yn(5:7),
+  "Avg. recipient cereal production × year FE"            = yn(5:7))
+
+kable(make_table(t2_fits, t2_specs, "instrument", ctrl_rows_t2),
+      caption = "Table 2: The effect of US food aid on conflict")
+```
+
+## Table 3: Uninteracted instrument, lagged US wheat production
+
+The instrument only varies over time, so region × year FE would absorb it.
+Region-specific linear time trends replace them, and the country
+characteristics are interacted with a linear trend instead of year FE.
+Panel C adds Anderson-Rubin 90% confidence sets because the first stage is weak.
+
+```{r table3}
+t3_specs <- list(spec("any_war", u1), spec("any_war", u2), spec("any_war", u3), spec("any_war", u4),
+                 spec("any_war", u5), spec("intra_state", u5), spec("inter_state", u5))
+t3_fits  <- lapply(t3_specs, fit_col, z = "us_wheat_lag", fe = "risocode")
+
+ctrl_rows_t3 <- list(
+  "Region-specific time trends"                     = yn(1:7),
+  "US real per capita GDP"                          = yn(2:7),
+  "US Democratic president"                         = yn(2:7),
+  "Oil price"                                       = yn(2:7),
+  "Monthly recipient temperature and precipitation" = yn(3:7),
+  "Avg. US military aid × time trend"               = yn(4:7),
+  "Avg. US economic aid × time trend"               = yn(4:7),
+  "Avg. recipient per capita GDP × time trend"      = yn(4:7),
+  "Avg. recipient cereal imports × time trend"      = yn(5:7),
+  "Avg. recipient cereal production × time trend"   = yn(5:7))
+
+kable(make_table(t3_fits, t3_specs, "us_wheat_lag", ctrl_rows_t3, d_fs = 6, ar = TRUE),
+      caption = "Table 3: The effect of US food aid on conflict, uninteracted instrument")
+```
+
+## Table 4: Controlling for lagged conflict
+
+Same as Table 2, plus the one-year lag of each column's dependent variable.
+
+```{r table4}
+t4_specs <- lapply(t2_specs, function(s) spec(s$dv, s$ctrl, lag = TRUE))
+t4_fits  <- lapply(t4_specs, fit_col, z = "instrument", fe = "risocode + year^wb_region")
+
+kable(make_table(t4_fits, t4_specs, "instrument", c(list("Lagged dependent variable" = yn(1:7)), ctrl_rows_t2)),
+      caption = "Table 4: The effect of US food aid on conflict, controlling for lagged conflict")
+```
+
+## Extension: detrended instrument
+
+```{r detrend}
+# 0. Controls macro: Table 2 col. 6 controls (c5 in the Tables script, controls in the original)
+if (!exists("controls")) controls <- c5
+setFixest_fml(..ctrl = controls)
+
+# 1. Annual series of lagged US wheat production (one row per year) and its linear trend
+P         <- nq %>% distinct(year, us_wheat_lag)
+trend_fit <- lm(us_wheat_lag ~ year, data = P)
+P$P_dt    <- resid(trend_fit)                                     # deviation from trend, each year
+
+# 2. Detrended instrument, plus an exposure-specific trend control
+nq <- nq %>%
+  select(-any_of("P_dt")) %>%                                     # safe to re-run the chunk
+  left_join(select(P, year, P_dt), by = "year") %>%
+  mutate(instrument_dt = P_dt * fadum_avg,                        # detrended shock x exposure
+         fadum_trend   = fadum_avg * (year - 1970))               # avg. prob. x linear trend
+
+# 3. Regressions: original, detrended, and original + avg. prob. x trend
+fs_or <- feols(wheat_aid ~ instrument + ..ctrl | risocode + year^wb_region,
+               data = nq, cluster = ~risocode, ssc = ssc_reg)
+iv_or <- feols(intra_state ~ ..ctrl | risocode + year^wb_region | wheat_aid ~ instrument,
+               data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+fs_dt <- feols(wheat_aid ~ instrument_dt + ..ctrl | risocode + year^wb_region,
+               data = nq, cluster = ~risocode, ssc = ssc_reg)
+iv_dt <- feols(intra_state ~ ..ctrl | risocode + year^wb_region | wheat_aid ~ instrument_dt,
+               data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+fs_tr <- feols(wheat_aid ~ instrument + ..ctrl + fadum_trend | risocode + year^wb_region,
+               data = nq, cluster = ~risocode, ssc = ssc_reg)
+iv_tr <- feols(intra_state ~ ..ctrl + fadum_trend | risocode + year^wb_region | wheat_aid ~ instrument,
+               data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+# 4. Kleibergen-Paap F with ivreg2's scaling
+kp <- function(iv) {
+  refs <- suppressMessages(attr(fixef(iv), "references"))
+  L    <- sum(!is.na(coef(iv))) + sum(iv$fixef_sizes) - sum(refs) - 1
+  N    <- nobs(iv); G <- iv$fixef_sizes[["risocode"]]
+  unname(fitstat(iv, "ivwald1")[[1]]$stat) * (N - L) / N * (G - 1) / G
+}
+
+# 5. Comparison table
+cs <- function(m, v) sprintf("%.5f (%.5f)", coef(m)[[v]], se(m)[[v]])
+knitr::kable(
+  data.frame(
+    row.names        = c("Original", "Detrended P", "Original + avg. prob. x trend"),
+    `First stage`    = c(cs(fs_or, "instrument"), cs(fs_dt, "instrument_dt"), cs(fs_tr, "instrument")),
+    `KP F`           = sprintf("%.2f", c(kp(iv_or), kp(iv_dt), kp(iv_tr))),
+    `2SLS wheat aid` = c(cs(iv_or, "fit_wheat_aid"), cs(iv_dt, "fit_wheat_aid"), cs(iv_tr, "fit_wheat_aid")),
+    Observations     = c(nobs(iv_or), nobs(iv_dt), nobs(iv_tr)),
+    check.names      = FALSE),
+  caption = "Detrending the instrument (intrastate conflict, Table 2 col. 6 controls)")
+
+# 6. Diagnostics for the write-up
+fe_res <- function(v) resid(feols(as.formula(paste(v, "~ 1 | risocode + year^wb_region")), data = nq))
+cat(sprintf("Trend in lagged US wheat production: %.1f thousand MT per year\n", coef(trend_fit)[["year"]]),
+    sprintf("Share of variation explained by the trend (R2): %.3f\n", summary(trend_fit)$r.squared),
+    sprintf("Corr(original, detrended instrument), raw: %.3f\n", cor(nq$instrument, nq$instrument_dt)),
+    sprintf("Corr(original, detrended instrument), net of FE: %.3f\n",
+            cor(fe_res("instrument"), fe_res("instrument_dt"))))
+```
