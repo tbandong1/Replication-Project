@@ -1,7 +1,9 @@
 ---
 title: "Replicating Nunn & Qian (2014), Tables 1–4"
-subtitle: "US Food Aid and Civil Conflict, *AER* 104(6)"
-output: html_document
+subtitle: US Food Aid and Civil Conflict, *AER* 104(6)
+output:
+  pdf_document: default
+  html_document: default
 ---
 
 ```{r setup, include = FALSE}
@@ -76,6 +78,24 @@ u5 <- c(u4, "rcereal_t", "rimport_t")
 # Estimation sample: the paper's 4,089 obs, same rows in every column (Table 4 loses 18 more to the lag)
 nq <- nq %>% filter(if_all(all_of(c("any_war", "intra_state", "inter_state", "wheat_aid", "instrument", c5, u5)),
                            ~ !is.na(.x)))
+
+# Placebo Instrument (Table 5)
+crops <- c("Oranges", "Grapes", "Lettuce", "Cotton_lint", "Onions_dry", "Grapefruit",
+           "Cabbages", "Watermelons", "Carrots_turnips", "Peaches_nectarines")
+
+# Lagged US production of each placebo crop: one national series per year, so attach last year's value
+us_prod_lag <- read_dta("FAid_Final.dta") %>%
+  zap_labels() %>%
+  group_by(year) %>%
+  summarise(across(all_of(paste0("USprod_", crops)), ~ mean(.x, na.rm = TRUE) / 1000)) %>%  # thousands of tonnes
+  mutate(year = year + 1) %>%                                                               # value at t-1
+  rename_with(~ paste0("l_", .x), -year)
+
+t5_data <- nq %>%
+  left_join(us_prod_lag, by = "year") %>%
+  mutate(across(all_of(paste0("l_USprod_", crops)), ~ .x * fadum_avg,                      # placebo shock x exposure
+                .names = "placebo_{sub('l_USprod_', '', .col)}"))
+
 ```
 
 ## Estimation helpers
@@ -153,6 +173,14 @@ make_table <- function(fits, specs, z, ctrl_rows, d_fs = 5, ar = FALSE) {
   colnames(tab) <- paste0("(", 1:7, ")")
   tab
 }
+
+
+# Standardized coefficient: b * sd(x) / sd(y) on the estimation sample
+beta_cell <- function(m, v) {
+  d <- t5_data[obs(m), ]
+  sprintf("%.3f", coef(m)[[v]] * sd(d[[v]]) / sd(d$intra_state_x1000))
+}
+
 ```
 
 ## Table 1: Descriptive statistics
@@ -248,6 +276,39 @@ t4_fits  <- lapply(t4_specs, fit_col, z = "instrument", fe = "risocode + year^wb
 
 kable(make_table(t4_fits, t4_specs, "instrument", c(list("Lagged dependent variable" = yn(1:7)), ctrl_rows_t2)),
       caption = "Table 4: The effect of US food aid on conflict, controlling for lagged conflict")
+```
+
+
+## Table 5: Placebo Instruments 
+
+``` {r table5}
+
+# Reduced form, Table 2 col. 6 controls: intrastate conflict (x 1,000) on the wheat instrument (+ one placebo)
+fit_t5 <- function(z)
+  feols(as.formula(paste("intra_state_x1000 ~", paste(c(z, c5), collapse = " + "), "| risocode + year^wb_region")),
+        data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+
+t5_specs <- c(list("instrument"), lapply(paste0("placebo_", crops), function(p) c("instrument", p)))
+t5_fits  <- lapply(t5_specs, fit_t5)
+
+n5   <- length(t5_fits)
+col5 <- function(f) vapply(seq_len(n5), function(i) f(t5_fits[[i]], t5_specs[[i]]), character(1))
+plc  <- function(f) col5(function(m, z) if (length(z) == 2) f(m, z[2]) else "")         # blank in baseline column
+
+rows <- list("Placebo crop"                                             = c("None", gsub("_", " ", crops)),
+             "**Panel A. Reduced form (×1,000)**: wheat instrument"     = col5(function(m, z) cell(m, "instrument")),
+             "Placebo instrument"                                       = plc(cell),
+             "**Panel B. Standardized coefficients**: wheat instrument" = col5(function(m, z) beta_cell(m, "instrument")),
+             "Placebo instrument (standardized)"                        = plc(beta_cell),
+             "Observations"                                             = col5(function(m, z) format(nobs(m), big.mark = ",")),
+             "Country FE"                                               = rep("Yes", n5),
+             "Region-year FE"                                           = rep("Yes", n5),
+             "Table 2 col. 6 controls"                                  = rep("Yes", n5))
+
+table5 <- do.call(rbind, rows)
+colnames(table5) <- paste0("(", seq_len(n5), ")")
+
+kable(table5, caption = "Table 5: Reduced-form placebo tests, intrastate conflict")
 ```
 
 ## Extension: detrended instrument
