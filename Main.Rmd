@@ -1,6 +1,8 @@
 ---
 title: "Replicating Nunn & Qian (2014), Tables 1–4"
-subtitle: US Food Aid and Civil Conflict, *AER* 104(6)
+subtitle: "ECON 565 — Development Economics"
+author: "Tristan Bandong, Brock Wright"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
 output:
   pdf_document: default
   html_document: default
@@ -8,14 +10,12 @@ output:
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
-```
-
-```{r packages}
 library(haven)
 library(dplyr)
 library(fixest)
 library(knitr)
 ```
+
 
 ## Data
 
@@ -106,7 +106,8 @@ and cluster by country. The small-sample settings match Stata: `reg` for OLS,
 first stage and reduced form; `ivreg2` for 2SLS.
 
 ```{r helpers}
-ssc_reg <- ssc(adj = TRUE,  fixef.K = "full", cluster.adj = TRUE)
+# ssc stands for small-sample correction and is necessary in feols calls to match how Stata applies different corrections than R's default
+ssc_reg <- ssc(adj = TRUE,  fixef.K = "full", cluster.adj = TRUE) 
 ssc_iv  <- ssc(adj = FALSE, fixef.K = "full", cluster.adj = FALSE)
 setFixest_estimation(fixef.rm = "none", fixef.tol = 1e-10)
 
@@ -217,25 +218,82 @@ kable(table1, digits = 3, format.args = list(big.mark = ","),
 Fixed effects: country and region × year.
 
 ```{r table2}
-t2_specs <- list(spec("any_war"), spec("any_war", c2), spec("any_war", c3), spec("any_war", c4),
-                 spec("any_war", c5), spec("intra_state", c5), spec("inter_state", c5))
-t2_fits  <- lapply(t2_specs, fit_col, z = "instrument", fe = "risocode + year^wb_region")
 
-ctrl_rows_t2 <- list(
-  "Region-year FE"                                        = yn(1:7),
-  "US real per capita GDP × avg. prob. of any US food aid" = yn(2:7),
-  "US Democratic president × avg. prob."                  = yn(2:7),
-  "Oil price × avg. prob."                                = yn(2:7),
-  "Monthly recipient temperature and precipitation"       = yn(3:7),
-  "Monthly weather × avg. prob."                          = yn(3:7),
-  "Avg. US military aid × year FE"                        = yn(4:7),
-  "Avg. US economic aid (net of food aid) × year FE"      = yn(4:7),
-  "Avg. recipient per capita GDP × year FE"               = yn(4:7),
-  "Avg. recipient cereal imports × year FE"               = yn(5:7),
-  "Avg. recipient cereal production × year FE"            = yn(5:7))
+# Control sets from the data chunk: c2 (US controls), c3 (+ weather), c4 (+ country characteristics), c5 (+ cereals).
+# .[c5] inserts every variable named in c5 into the formula.
+# Panel A: OLS
+t2_ols1 <- feols(any_war ~ wheat_aid | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols2 <- feols(any_war ~ wheat_aid + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols3 <- feols(any_war ~ wheat_aid + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols4 <- feols(any_war ~ wheat_aid + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols5 <- feols(any_war ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols6 <- feols(intra_state ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_ols7 <- feols(inter_state ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
 
-kable(make_table(t2_fits, t2_specs, "instrument", ctrl_rows_t2),
-      caption = "Table 2: The effect of US food aid on conflict")
+
+# Panel B: reduced form (outcomes x 1,000)
+t2_rf1 <- feols(any_war_x1000 ~ instrument | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf2 <- feols(any_war_x1000 ~ instrument + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf3 <- feols(any_war_x1000 ~ instrument + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf4 <- feols(any_war_x1000 ~ instrument + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf5 <- feols(any_war_x1000 ~ instrument + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf6 <- feols(intra_state_x1000 ~ instrument + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_rf7 <- feols(inter_state_x1000 ~ instrument + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Panel C: 2SLS
+t2_iv1 <- feols(any_war ~ 1 | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv2 <- feols(any_war ~ .[c2] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv3 <- feols(any_war ~ .[c3] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv4 <- feols(any_war ~ .[c4] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv5 <- feols(any_war ~ .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv6 <- feols(intra_state ~ .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t2_iv7 <- feols(inter_state ~ .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+# Panel D: first stage (columns 6-7 have the same first stage as column 5)
+t2_fs1 <- feols(wheat_aid ~ instrument | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_fs2 <- feols(wheat_aid ~ instrument + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_fs3 <- feols(wheat_aid ~ instrument + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_fs4 <- feols(wheat_aid ~ instrument + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t2_fs5 <- feols(wheat_aid ~ instrument + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Control-indicator rows: each name is a row label, each pattern picks out that group's variables.
+t2_controls <- list(
+  "US real per capita GDP × avg. prob."              = "^US_income_fadum_avg$",
+  "US Democratic president × avg. prob."             = "^US_democ_pres_fadum_avg$",
+  "Oil price × avg. prob."                           = "^oil_fadum_avg$",
+  "Monthly recipient temperature and precipitation"  = "^all_(Precip|Temp)_[a-z]{3}$",
+  "Monthly weather × avg. prob."                     = "^all_(Precip|Temp)_[a-z]{3}_faavg$",
+  "Avg. US military aid × year FE"                   = "^usmil_y",
+  "Avg. US economic aid (net of food aid) × year FE" = "^usec_y",
+  "Avg. recipient per capita GDP × year FE"          = "^gdp_y",
+  "Avg. recipient cereal imports × year FE"          = "^rimport_y",
+  "Avg. recipient cereal production × year FE"       = "^rcereal_y")
+
+# Display settings: paper's star cutoffs and readable labels
+t2_dict  <- c(any_war = "Any conflict", intra_state = "Intrastate", inter_state = "Interstate",
+              any_war_x1000 = "Any conflict", intra_state_x1000 = "Intrastate", inter_state_x1000 = "Interstate",
+              wheat_aid = "US wheat aid", instrument = "Lag US wheat prod. x avg. prob.", risocode = "Country",
+              "year^wb_region" = "Region-year")
+t2_stars <- c("***" = 0.01, "**" = 0.05, "*" = 0.10)
+
+etable(t2_ols1, t2_ols2, t2_ols3, t2_ols4, t2_ols5, t2_ols6, t2_ols7,
+       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t2_rf1, t2_rf2, t2_rf3, t2_rf4, t2_rf5, t2_rf6, t2_rf7,
+       keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t2_iv1, t2_iv2, t2_iv3, t2_iv4, t2_iv5, t2_iv6, t2_iv7,
+       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
+       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t2_iv1), kp_f(t2_iv2), kp_f(t2_iv3), kp_f(t2_iv4),
+                                                                kp_f(t2_iv5), kp_f(t2_iv6), kp_f(t2_iv7)))))
+etable(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5,
+       keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+
+# Check: 2SLS = reduced form / first stage (column 6; reduced form divided by 1,000 to undo the scaling)
+(coef(t2_rf6)["instrument"] / 1000) / coef(t2_fs5)["instrument"]
+coef(t2_iv6)["fit_wheat_aid"]
 ```
 
 ## Table 3: Uninteracted instrument, lagged US wheat production
@@ -246,24 +304,81 @@ characteristics are interacted with a linear trend instead of year FE.
 Panel C adds Anderson-Rubin 90% confidence sets because the first stage is weak.
 
 ```{r table3}
-t3_specs <- list(spec("any_war", u1), spec("any_war", u2), spec("any_war", u3), spec("any_war", u4),
-                 spec("any_war", u5), spec("intra_state", u5), spec("inter_state", u5))
-t3_fits  <- lapply(t3_specs, fit_col, z = "us_wheat_lag", fe = "risocode")
 
-ctrl_rows_t3 <- list(
-  "Region-specific time trends"                     = yn(1:7),
-  "US real per capita GDP"                          = yn(2:7),
-  "US Democratic president"                         = yn(2:7),
-  "Oil price"                                       = yn(2:7),
-  "Monthly recipient temperature and precipitation" = yn(3:7),
-  "Avg. US military aid × time trend"               = yn(4:7),
-  "Avg. US economic aid × time trend"               = yn(4:7),
-  "Avg. recipient per capita GDP × time trend"      = yn(4:7),
-  "Avg. recipient cereal imports × time trend"      = yn(5:7),
-  "Avg. recipient cereal production × time trend"   = yn(5:7))
+# Control sets from the data chunk: u1 (region-specific linear trends), u2 (+ US controls), u3 (+ weather),
+# u4 (+ country characteristics x trend), u5 (+ cereals x trend). Fixed effects: country only.
 
-kable(make_table(t3_fits, t3_specs, "us_wheat_lag", ctrl_rows_t3, d_fs = 6, ar = TRUE),
-      caption = "Table 3: The effect of US food aid on conflict, uninteracted instrument")
+# Panel A: OLS
+t3_ols1 <- feols(any_war ~ wheat_aid + .[u1] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols2 <- feols(any_war ~ wheat_aid + .[u2] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols3 <- feols(any_war ~ wheat_aid + .[u3] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols4 <- feols(any_war ~ wheat_aid + .[u4] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols5 <- feols(any_war ~ wheat_aid + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols6 <- feols(intra_state ~ wheat_aid + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_ols7 <- feols(inter_state ~ wheat_aid + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Panel B: reduced form (outcomes x 1,000)
+t3_rf1 <- feols(any_war_x1000 ~ us_wheat_lag + .[u1] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf2 <- feols(any_war_x1000 ~ us_wheat_lag + .[u2] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf3 <- feols(any_war_x1000 ~ us_wheat_lag + .[u3] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf4 <- feols(any_war_x1000 ~ us_wheat_lag + .[u4] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf5 <- feols(any_war_x1000 ~ us_wheat_lag + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf6 <- feols(intra_state_x1000 ~ us_wheat_lag + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_rf7 <- feols(inter_state_x1000 ~ us_wheat_lag + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Panel C: 2SLS
+t3_iv1 <- feols(any_war ~ .[u1] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv2 <- feols(any_war ~ .[u2] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv3 <- feols(any_war ~ .[u3] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv4 <- feols(any_war ~ .[u4] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv5 <- feols(any_war ~ .[u5] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv6 <- feols(intra_state ~ .[u5] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t3_iv7 <- feols(inter_state ~ .[u5] | risocode | wheat_aid ~ us_wheat_lag, data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+# Panel D: first stage (columns 6-7 have the same first stage as column 5)
+t3_fs1 <- feols(wheat_aid ~ us_wheat_lag + .[u1] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_fs2 <- feols(wheat_aid ~ us_wheat_lag + .[u2] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_fs3 <- feols(wheat_aid ~ us_wheat_lag + .[u3] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_fs4 <- feols(wheat_aid ~ us_wheat_lag + .[u4] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t3_fs5 <- feols(wheat_aid ~ us_wheat_lag + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Anderson-Rubin 90% confidence sets: ar_ci() needs the reduced form, the first stage,
+# and the instrument net of each column's controls and country FE
+ar_t3 <- function(rf, fs, ctrl)
+  ar_ci(list(rf = rf, fs = fs, zres = resid(feols(us_wheat_lag ~ .[ctrl] | risocode, data = nq))), "us_wheat_lag")
+t3_ar <- c(ar_t3(t3_rf1, t3_fs1, u1), ar_t3(t3_rf2, t3_fs2, u2), ar_t3(t3_rf3, t3_fs3, u3), ar_t3(t3_rf4, t3_fs4, u4),
+           ar_t3(t3_rf5, t3_fs5, u5), ar_t3(t3_rf6, t3_fs5, u5), ar_t3(t3_rf7, t3_fs5, u5))
+
+# Control-indicator rows (controls here are uninteracted, and country characteristics x linear trend)
+t3_controls <- list(
+  "Region-specific time trends"                     = "^rtrend_",
+  "US real per capita GDP"                          = "^US_income$",
+  "US Democratic president"                         = "^US_president_democ$",
+  "Oil price"                                       = "^oil_price_2011_USD$",
+  "Monthly recipient temperature and precipitation" = "^all_(Precip|Temp)_[a-z]{3}$",
+  "Avg. US military aid × time trend"               = "^usmil_t$",
+  "Avg. US economic aid × time trend"               = "^usec_t$",
+  "Avg. recipient per capita GDP × time trend"      = "^gdp_t$",
+  "Avg. recipient cereal imports × time trend"      = "^rimport_t$",
+  "Avg. recipient cereal production × time trend"   = "^rcereal_t$")
+
+t3_dict <- c(t2_dict, us_wheat_lag = "Lag US wheat production")
+
+etable(t3_ols1, t3_ols2, t3_ols3, t3_ols4, t3_ols5, t3_ols6, t3_ols7,
+       keep = "%wheat_aid", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7,
+       keep = "%us_wheat_lag", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7,
+       keep = "%wheat_aid", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
+       extralines = list("AR 90% confidence set" = t3_ar,
+                         "Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3_iv1), kp_f(t3_iv2), kp_f(t3_iv3), kp_f(t3_iv4),
+                                                                    kp_f(t3_iv5), kp_f(t3_iv6), kp_f(t3_iv7)))))
+etable(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5,
+       keep = "%us_wheat_lag", dict = t3_dict, signif.code = t2_stars, digits = "r6", fitstat = ~ n + r2,
+       group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
 ```
 
 ## Table 4: Controlling for lagged conflict
@@ -271,11 +386,61 @@ kable(make_table(t3_fits, t3_specs, "us_wheat_lag", ctrl_rows_t3, d_fs = 6, ar =
 Same as Table 2, plus the one-year lag of each column's dependent variable.
 
 ```{r table4}
-t4_specs <- lapply(t2_specs, function(s) spec(s$dv, s$ctrl, lag = TRUE))
-t4_fits  <- lapply(t4_specs, fit_col, z = "instrument", fe = "risocode + year^wb_region")
+# Same columns as Table 2, plus the one-year lag of each column's own dependent variable
 
-kable(make_table(t4_fits, t4_specs, "instrument", c(list("Lagged dependent variable" = yn(1:7)), ctrl_rows_t2)),
-      caption = "Table 4: The effect of US food aid on conflict, controlling for lagged conflict")
+# Panel A: OLS
+t4_ols1 <- feols(any_war ~ wheat_aid + any_war_lag | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols2 <- feols(any_war ~ wheat_aid + any_war_lag + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols3 <- feols(any_war ~ wheat_aid + any_war_lag + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols4 <- feols(any_war ~ wheat_aid + any_war_lag + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols5 <- feols(any_war ~ wheat_aid + any_war_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols6 <- feols(intra_state ~ wheat_aid + intra_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_ols7 <- feols(inter_state ~ wheat_aid + inter_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Panel B: reduced form (outcomes x 1,000)
+t4_rf1 <- feols(any_war_x1000 ~ instrument + any_war_lag | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf2 <- feols(any_war_x1000 ~ instrument + any_war_lag + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf3 <- feols(any_war_x1000 ~ instrument + any_war_lag + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf4 <- feols(any_war_x1000 ~ instrument + any_war_lag + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf5 <- feols(any_war_x1000 ~ instrument + any_war_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf6 <- feols(intra_state_x1000 ~ instrument + intra_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_rf7 <- feols(inter_state_x1000 ~ instrument + inter_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Panel C: 2SLS
+t4_iv1 <- feols(any_war ~ any_war_lag | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv2 <- feols(any_war ~ any_war_lag + .[c2] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv3 <- feols(any_war ~ any_war_lag + .[c3] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv4 <- feols(any_war ~ any_war_lag + .[c4] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv5 <- feols(any_war ~ any_war_lag + .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv6 <- feols(intra_state ~ intra_state_lag + .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+t4_iv7 <- feols(inter_state ~ inter_state_lag + .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+
+# Panel D: first stage (each column controls for its own lag, so columns 6-7 need their own first stage)
+t4_fs1 <- feols(wheat_aid ~ instrument + any_war_lag | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs2 <- feols(wheat_aid ~ instrument + any_war_lag + .[c2] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs3 <- feols(wheat_aid ~ instrument + any_war_lag + .[c3] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs4 <- feols(wheat_aid ~ instrument + any_war_lag + .[c4] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs5 <- feols(wheat_aid ~ instrument + any_war_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs6 <- feols(wheat_aid ~ instrument + intra_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+t4_fs7 <- feols(wheat_aid ~ instrument + inter_state_lag + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+
+# Control-indicator rows: Table 2's, plus the lagged dependent variable
+t4_controls <- c(list("Lagged dependent variable" = "_lag$"), t2_controls)
+
+etable(t4_ols1, t4_ols2, t4_ols3, t4_ols4, t4_ols5, t4_ols6, t4_ols7,
+       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t4_rf1, t4_rf2, t4_rf3, t4_rf4, t4_rf5, t4_rf6, t4_rf7,
+       keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+etable(t4_iv1, t4_iv2, t4_iv3, t4_iv4, t4_iv5, t4_iv6, t4_iv7,
+       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
+       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t4_iv1), kp_f(t4_iv2), kp_f(t4_iv3), kp_f(t4_iv4),
+                                                                kp_f(t4_iv5), kp_f(t4_iv6), kp_f(t4_iv7)))))
+etable(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7,
+       keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
 ```
 
 
@@ -283,41 +448,49 @@ kable(make_table(t4_fits, t4_specs, "instrument", c(list("Lagged dependent varia
 
 ``` {r table5}
 
-# Reduced form, Table 2 col. 6 controls: intrastate conflict (x 1,000) on the wheat instrument (+ one placebo)
-fit_t5 <- function(z)
-  feols(as.formula(paste("intra_state_x1000 ~", paste(c(z, c5), collapse = " + "), "| risocode + year^wb_region")),
-        data = t5_data, cluster = ~risocode, ssc = ssc_reg)
 
-t5_specs <- c(list("instrument"), lapply(paste0("placebo_", crops), function(p) c("instrument", p)))
-t5_fits  <- lapply(t5_specs, fit_t5)
+# Reduced form, Table 2 col. 6 controls: intrastate conflict (x 1,000) on the wheat instrument,
+# alone (column 1) and with one placebo instrument (columns 2-11)
+t5_wheat      <- feols(intra_state_x1000 ~ instrument + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_oranges    <- feols(intra_state_x1000 ~ instrument + placebo_Oranges + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_grapes     <- feols(intra_state_x1000 ~ instrument + placebo_Grapes + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_lettuce    <- feols(intra_state_x1000 ~ instrument + placebo_Lettuce + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_cotton     <- feols(intra_state_x1000 ~ instrument + placebo_Cotton_lint + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_onions     <- feols(intra_state_x1000 ~ instrument + placebo_Onions_dry + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_grapefruit <- feols(intra_state_x1000 ~ instrument + placebo_Grapefruit + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_cabbages   <- feols(intra_state_x1000 ~ instrument + placebo_Cabbages + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_watermelon <- feols(intra_state_x1000 ~ instrument + placebo_Watermelons + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_carrots    <- feols(intra_state_x1000 ~ instrument + placebo_Carrots_turnips + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5_peaches    <- feols(intra_state_x1000 ~ instrument + placebo_Peaches_nectarines + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
 
-n5   <- length(t5_fits)
-col5 <- function(f) vapply(seq_len(n5), function(i) f(t5_fits[[i]], t5_specs[[i]]), character(1))
-plc  <- function(f) col5(function(m, z) if (length(z) == 2) f(m, z[2]) else "")         # blank in baseline column
+# Every placebo instrument gets the same label, so etable puts them all in one row
+t5_dict <- c(t2_dict, setNames(rep("Placebo instrument", length(crops)), paste0("placebo_", crops)))
 
-rows <- list("Placebo crop"                                             = c("None", gsub("_", " ", crops)),
-             "**Panel A. Reduced form (×1,000)**: wheat instrument"     = col5(function(m, z) cell(m, "instrument")),
-             "Placebo instrument"                                       = plc(cell),
-             "**Panel B. Standardized coefficients**: wheat instrument" = col5(function(m, z) beta_cell(m, "instrument")),
-             "Placebo instrument (standardized)"                        = plc(beta_cell),
-             "Observations"                                             = col5(function(m, z) format(nobs(m), big.mark = ",")),
-             "Country FE"                                               = rep("Yes", n5),
-             "Region-year FE"                                           = rep("Yes", n5),
-             "Table 2 col. 6 controls"                                  = rep("Yes", n5))
+etable(t5_wheat, t5_oranges, t5_grapes, t5_lettuce, t5_cotton, t5_onions, t5_grapefruit,
+       t5_cabbages, t5_watermelon, t5_carrots, t5_peaches,
+       keep = c("%^instrument$", "%^placebo_"), dict = t5_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"), style.df = style.df(yesNo = c("Yes", "")),
+       headers = c("None", gsub("_", " ", crops)),
+       extralines = list(
+         "Std. coef.: wheat"   = c(beta_cell(t5_wheat, "instrument"), beta_cell(t5_oranges, "instrument"),
+                                   beta_cell(t5_grapes, "instrument"), beta_cell(t5_lettuce, "instrument"),
+                                   beta_cell(t5_cotton, "instrument"), beta_cell(t5_onions, "instrument"),
+                                   beta_cell(t5_grapefruit, "instrument"), beta_cell(t5_cabbages, "instrument"),
+                                   beta_cell(t5_watermelon, "instrument"), beta_cell(t5_carrots, "instrument"),
+                                   beta_cell(t5_peaches, "instrument")),
+         "Std. coef.: placebo" = c("", beta_cell(t5_oranges, "placebo_Oranges"), beta_cell(t5_grapes, "placebo_Grapes"),
+                                   beta_cell(t5_lettuce, "placebo_Lettuce"), beta_cell(t5_cotton, "placebo_Cotton_lint"),
+                                   beta_cell(t5_onions, "placebo_Onions_dry"), beta_cell(t5_grapefruit, "placebo_Grapefruit"),
+                                   beta_cell(t5_cabbages, "placebo_Cabbages"), beta_cell(t5_watermelon, "placebo_Watermelons"),
+                                   beta_cell(t5_carrots, "placebo_Carrots_turnips"),
+                                   beta_cell(t5_peaches, "placebo_Peaches_nectarines"))))
 
-table5 <- do.call(rbind, rows)
-colnames(table5) <- paste0("(", seq_len(n5), ")")
-
-kable(table5, caption = "Table 5: Reduced-form placebo tests, intrastate conflict")
 ```
+
 
 ## Extension: detrended instrument
 
 ```{r detrend}
-# 0. Controls macro: Table 2 col. 6 controls (c5 in the Tables script, controls in the original)
-if (!exists("controls")) controls <- c5
-setFixest_fml(..ctrl = controls)
-
 # 1. Annual series of lagged US wheat production (one row per year) and its linear trend
 P         <- nq %>% distinct(year, us_wheat_lag)
 trend_fit <- lm(us_wheat_lag ~ year, data = P)
@@ -330,47 +503,79 @@ nq <- nq %>%
   mutate(instrument_dt = P_dt * fadum_avg,                        # detrended shock x exposure
          fadum_trend   = fadum_avg * (year - 1970))               # avg. prob. x linear trend
 
-# 3. Regressions: original, detrended, and original + avg. prob. x trend
-fs_or <- feols(wheat_aid ~ instrument + ..ctrl | risocode + year^wb_region,
-               data = nq, cluster = ~risocode, ssc = ssc_reg)
-iv_or <- feols(intra_state ~ ..ctrl | risocode + year^wb_region | wheat_aid ~ instrument,
-               data = nq, cluster = ~risocode, ssc = ssc_iv)
+# 3. Regressions (Table 2 col. 6 controls): original, detrended, and original + avg. prob. x trend
+fs_or <- feols(wheat_aid ~ instrument + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+fs_dt <- feols(wheat_aid ~ instrument_dt + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
+fs_tr <- feols(wheat_aid ~ instrument + fadum_trend + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
 
-fs_dt <- feols(wheat_aid ~ instrument_dt + ..ctrl | risocode + year^wb_region,
-               data = nq, cluster = ~risocode, ssc = ssc_reg)
-iv_dt <- feols(intra_state ~ ..ctrl | risocode + year^wb_region | wheat_aid ~ instrument_dt,
-               data = nq, cluster = ~risocode, ssc = ssc_iv)
+iv_or <- feols(intra_state ~ .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
+iv_dt <- feols(intra_state ~ .[c5] | risocode + year^wb_region | wheat_aid ~ instrument_dt, data = nq, cluster = ~risocode, ssc = ssc_iv)
+iv_tr <- feols(intra_state ~ fadum_trend + .[c5] | risocode + year^wb_region | wheat_aid ~ instrument, data = nq, cluster = ~risocode, ssc = ssc_iv)
 
-fs_tr <- feols(wheat_aid ~ instrument + ..ctrl + fadum_trend | risocode + year^wb_region,
-               data = nq, cluster = ~risocode, ssc = ssc_reg)
-iv_tr <- feols(intra_state ~ ..ctrl + fadum_trend | risocode + year^wb_region | wheat_aid ~ instrument,
-               data = nq, cluster = ~risocode, ssc = ssc_iv)
+# 4. Comparison tables
+dt_dict <- c(t2_dict, instrument_dt = "Detrended instrument", fadum_trend = "Avg. prob. x linear trend")
+dt_head <- c("Original", "Detrended P", "Original + avg. prob. x trend")
 
-# 4. Kleibergen-Paap F with ivreg2's scaling
-kp <- function(iv) {
-  refs <- suppressMessages(attr(fixef(iv), "references"))
-  L    <- sum(!is.na(coef(iv))) + sum(iv$fixef_sizes) - sum(refs) - 1
-  N    <- nobs(iv); G <- iv$fixef_sizes[["risocode"]]
-  unname(fitstat(iv, "ivwald1")[[1]]$stat) * (N - L) / N * (G - 1) / G
-}
+etable(fs_or, fs_dt, fs_tr, keep = c("%^instrument", "%fadum_trend"), dict = dt_dict, signif.code = t2_stars,
+       digits = "r5", fitstat = ~ n, headers = dt_head)
+etable(iv_or, iv_dt, iv_tr, keep = c("%wheat_aid", "%fadum_trend"), dict = dt_dict, signif.code = t2_stars,
+       digits = "r5", fitstat = ~ n, headers = dt_head,
+       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(iv_or), kp_f(iv_dt), kp_f(iv_tr)))))
 
-# 5. Comparison table
-cs <- function(m, v) sprintf("%.5f (%.5f)", coef(m)[[v]], se(m)[[v]])
-knitr::kable(
-  data.frame(
-    row.names        = c("Original", "Detrended P", "Original + avg. prob. x trend"),
-    `First stage`    = c(cs(fs_or, "instrument"), cs(fs_dt, "instrument_dt"), cs(fs_tr, "instrument")),
-    `KP F`           = sprintf("%.2f", c(kp(iv_or), kp(iv_dt), kp(iv_tr))),
-    `2SLS wheat aid` = c(cs(iv_or, "fit_wheat_aid"), cs(iv_dt, "fit_wheat_aid"), cs(iv_tr, "fit_wheat_aid")),
-    Observations     = c(nobs(iv_or), nobs(iv_dt), nobs(iv_tr)),
-    check.names      = FALSE),
-  caption = "Detrending the instrument (intrastate conflict, Table 2 col. 6 controls)")
-
-# 6. Diagnostics for the write-up
+# 5. Diagnostics for the write-up
 fe_res <- function(v) resid(feols(as.formula(paste(v, "~ 1 | risocode + year^wb_region")), data = nq))
 cat(sprintf("Trend in lagged US wheat production: %.1f thousand MT per year\n", coef(trend_fit)[["year"]]),
     sprintf("Share of variation explained by the trend (R2): %.3f\n", summary(trend_fit)$r.squared),
     sprintf("Corr(original, detrended instrument), raw: %.3f\n", cor(nq$instrument, nq$instrument_dt)),
     sprintf("Corr(original, detrended instrument), net of FE: %.3f\n",
             cor(fe_res("instrument"), fe_res("instrument_dt"))))
+
+```
+
+## Rerunning Table 5 using the detrended instrument
+
+```{r table5_dt}
+
+# Detrend every annual national series the same way as P in the detrend chunk:
+# residual from a linear trend in year (one row per year), then x avg. prob. of any US food aid
+series <- c(wheat = "us_wheat_lag", setNames(paste0("l_USprod_", crops), crops))
+for (s in names(series)) {
+  A    <- t5_data %>% distinct(year, x = .data[[series[[s]]]])
+  A$dt <- resid(lm(x ~ year, data = A))                                         # deviation from trend, each year
+  t5_data[[paste0("dt_", s)]] <- A$dt[match(t5_data$year, A$year)] * t5_data$fadum_avg
+}
+
+t5dt_wheat      <- feols(intra_state_x1000 ~ dt_wheat + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_oranges    <- feols(intra_state_x1000 ~ dt_wheat + dt_Oranges + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_grapes     <- feols(intra_state_x1000 ~ dt_wheat + dt_Grapes + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_lettuce    <- feols(intra_state_x1000 ~ dt_wheat + dt_Lettuce + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_cotton     <- feols(intra_state_x1000 ~ dt_wheat + dt_Cotton_lint + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_onions     <- feols(intra_state_x1000 ~ dt_wheat + dt_Onions_dry + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_grapefruit <- feols(intra_state_x1000 ~ dt_wheat + dt_Grapefruit + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_cabbages   <- feols(intra_state_x1000 ~ dt_wheat + dt_Cabbages + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_watermelon <- feols(intra_state_x1000 ~ dt_wheat + dt_Watermelons + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_carrots    <- feols(intra_state_x1000 ~ dt_wheat + dt_Carrots_turnips + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+t5dt_peaches    <- feols(intra_state_x1000 ~ dt_wheat + dt_Peaches_nectarines + .[c5] | risocode + year^wb_region, data = t5_data, cluster = ~risocode, ssc = ssc_reg)
+
+t5dt_dict <- c(t2_dict, dt_wheat = "Detrended wheat instrument",
+               setNames(rep("Detrended placebo instrument", length(crops)), paste0("dt_", crops)))
+
+etable(t5dt_wheat, t5dt_oranges, t5dt_grapes, t5dt_lettuce, t5dt_cotton, t5dt_onions, t5dt_grapefruit,
+       t5dt_cabbages, t5dt_watermelon, t5dt_carrots, t5dt_peaches,
+       keep = "%^dt_", dict = t5dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
+       group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"), style.df = style.df(yesNo = c("Yes", "")),
+       headers = c("None", gsub("_", " ", crops)),
+       extralines = list(
+         "Std. coef.: detrended wheat"   = c(beta_cell(t5dt_wheat, "dt_wheat"), beta_cell(t5dt_oranges, "dt_wheat"),
+                                             beta_cell(t5dt_grapes, "dt_wheat"), beta_cell(t5dt_lettuce, "dt_wheat"),
+                                             beta_cell(t5dt_cotton, "dt_wheat"), beta_cell(t5dt_onions, "dt_wheat"),
+                                             beta_cell(t5dt_grapefruit, "dt_wheat"), beta_cell(t5dt_cabbages, "dt_wheat"),
+                                             beta_cell(t5dt_watermelon, "dt_wheat"), beta_cell(t5dt_carrots, "dt_wheat"),
+                                             beta_cell(t5dt_peaches, "dt_wheat")),
+         "Std. coef.: detrended placebo" = c("", beta_cell(t5dt_oranges, "dt_Oranges"), beta_cell(t5dt_grapes, "dt_Grapes"),
+                                             beta_cell(t5dt_lettuce, "dt_Lettuce"), beta_cell(t5dt_cotton, "dt_Cotton_lint"),
+                                             beta_cell(t5dt_onions, "dt_Onions_dry"), beta_cell(t5dt_grapefruit, "dt_Grapefruit"),
+                                             beta_cell(t5dt_cabbages, "dt_Cabbages"), beta_cell(t5dt_watermelon, "dt_Watermelons"),
+                                             beta_cell(t5dt_carrots, "dt_Carrots_turnips"),
+                                             beta_cell(t5dt_peaches, "dt_Peaches_nectarines"))))
 ```
