@@ -129,7 +129,7 @@ first stage and reduced form; `ivreg2` for 2SLS.
 
 ```{r helpers}
 # ssc stands for small-sample correction and is necessary in feols calls to match how Stata applies different corrections than R's default
-ssc_reg <- ssc(adj = TRUE,  fixef.K = "full", cluster.adj = TRUE) 
+ssc_reg <- ssc(adj = TRUE,  fixef.K = "full", cluster.adj = TRUE)
 ssc_iv  <- ssc(adj = FALSE, fixef.K = "full", cluster.adj = FALSE)
 setFixest_estimation(fixef.rm = "none", fixef.tol = 1e-10)
 
@@ -145,6 +145,34 @@ kp_f <- function(iv) {
   N    <- nobs(iv); G <- iv$fixef_sizes[["risocode"]]
   unname(fitstat(iv, "ivwald1")[[1]]$stat) * (N - L) / N * (G - 1) / G
 }
+
+# One coefficient from a set of models, as two table rows: the coefficient with the paper's stars,
+# then its clustered s.e. in parentheses. models: one per column; v: the variable (one, or one per column);
+# labels: the two row names.
+coef_rows <- function(models, v, labels, digits = 5) {
+  v  <- rep_len(v, length(models))
+  ct <- t(mapply(function(m, x) coeftable(m)[x, ], models, v))    # columns: estimate, s.e., t, p
+  stars <- ifelse(ct[, 4] < 0.01, "***", ifelse(ct[, 4] < 0.05, "**", ifelse(ct[, 4] < 0.10, "*", "")))
+  setNames(list(paste0(sprintf(paste0("%.", digits, "f"), ct[, 1]), stars),
+                sprintf(paste0("(%.", digits, "f)"), ct[, 2])), labels)
+}
+
+# First-stage coefficient on the instrument, for the 2SLS tables (fs_list: one first-stage model per column)
+fs_rows <- function(fs_list, z, digits = 5)
+  coef_rows(fs_list, z, c("First stage: instrument", "First stage: s.e."), digits)
+
+# Panels A and B (OLS and reduced form) as rows at the top of a 2SLS table.
+# etable puts each "^^" row first in turn, so the list is reversed to keep the order as written.
+top_rows <- function(rows) setNames(rev(rows), paste0("^^", rev(names(rows))))
+panel_ab <- function(ols, rf, z = "instrument", digits = 5)
+  top_rows(c(coef_rows(ols, "wheat_aid", c("Panel A (OLS): US wheat aid", "Panel A: s.e."), digits),
+             list("Panel A: R-squared" = sprintf("%.3f", sapply(ols, r2, type = "r2"))),
+             coef_rows(rf, z, c("Panel B (reduced form x 1,000): instrument", "Panel B: s.e."), digits),
+             list("Panel B: R-squared" = sprintf("%.3f", sapply(rf, r2, type = "r2")))))
+
+# Table 6 has no separate first-stage models: take each 2SLS model's own first stage
+# (its first endogenous variable), with the same clustering and small-sample setting as Panel D
+fs_of <- function(iv) summary(iv$iv_first_stage[[1]], cluster = ~risocode, ssc = ssc_reg)
 
 # Anderson-Rubin confidence set (cluster-robust), from the reduced form and first stage:
 # all b with (pi_y - b pi_x)^2 <= crit * Var(pi_y - b pi_x). Used by Table 6 and the detrended Tables 3 and 6.
@@ -270,11 +298,19 @@ etable(t2_ols1, t2_ols2, t2_ols3, t2_ols4, t2_ols5, t2_ols6, t2_ols7,
 etable(t2_rf1, t2_rf2, t2_rf3, t2_rf4, t2_rf5, t2_rf6, t2_rf7,
        keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+# Combined table, as in the paper: Panel A (OLS) and Panel B (reduced form) rows at the top,
+# then the 2SLS estimate (Panel C), its first stage (Panel D) and the Kleibergen-Paap F
+t2_ols   <- list(t2_ols1, t2_ols2, t2_ols3, t2_ols4, t2_ols5, t2_ols6, t2_ols7)
+t2_rf    <- list(t2_rf1, t2_rf2, t2_rf3, t2_rf4, t2_rf5, t2_rf6, t2_rf7)
+t2c_dict <- c(t2_dict[names(t2_dict) != "wheat_aid"], wheat_aid = "Panel C (2SLS): US wheat aid")
+
 etable(t2_iv1, t2_iv2, t2_iv3, t2_iv4, t2_iv5, t2_iv6, t2_iv7,
-       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       keep = "%wheat_aid", dict = t2c_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t2_iv1), kp_f(t2_iv2), kp_f(t2_iv3), kp_f(t2_iv4),
-                                                                kp_f(t2_iv5), kp_f(t2_iv6), kp_f(t2_iv7)))))
+       extralines = c(panel_ab(t2_ols, t2_rf),
+                      fs_rows(list(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5), "instrument"),
+                      list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t2_iv1), kp_f(t2_iv2), kp_f(t2_iv3), kp_f(t2_iv4),
+                                                                   kp_f(t2_iv5), kp_f(t2_iv6), kp_f(t2_iv7))))))
 etable(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5,
        keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
@@ -353,11 +389,18 @@ etable(t3_ols1, t3_ols2, t3_ols3, t3_ols4, t3_ols5, t3_ols6, t3_ols7,
 etable(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7,
        keep = "%us_wheat_lag", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+# Combined table, as for Table 2: Panels A and B on top, then 2SLS, first stage and Kleibergen-Paap F
+t3_ols   <- list(t3_ols1, t3_ols2, t3_ols3, t3_ols4, t3_ols5, t3_ols6, t3_ols7)
+t3_rf    <- list(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7)
+t3c_dict <- c(t3_dict[names(t3_dict) != "wheat_aid"], wheat_aid = "Panel C (2SLS): US wheat aid")
+
 etable(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7,
-       keep = "%wheat_aid", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       keep = "%wheat_aid", dict = t3c_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3_iv1), kp_f(t3_iv2), kp_f(t3_iv3), kp_f(t3_iv4),
-                                                                    kp_f(t3_iv5), kp_f(t3_iv6), kp_f(t3_iv7)))))
+       extralines = c(panel_ab(t3_ols, t3_rf, z = "us_wheat_lag"),
+                      fs_rows(list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5), "us_wheat_lag", digits = 6),
+                      list("Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3_iv1), kp_f(t3_iv2), kp_f(t3_iv3), kp_f(t3_iv4),
+                                                                       kp_f(t3_iv5), kp_f(t3_iv6), kp_f(t3_iv7))))))
 etable(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5,
        keep = "%us_wheat_lag", dict = t3_dict, signif.code = t2_stars, digits = "r6", fitstat = ~ n + r2,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
@@ -415,18 +458,24 @@ etable(t4_ols1, t4_ols2, t4_ols3, t4_ols4, t4_ols5, t4_ols6, t4_ols7,
 etable(t4_rf1, t4_rf2, t4_rf3, t4_rf4, t4_rf5, t4_rf6, t4_rf7,
        keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
+# Combined table, as for Table 2: Panels A and B on top, then 2SLS, first stage and Kleibergen-Paap F
+t4_ols <- list(t4_ols1, t4_ols2, t4_ols3, t4_ols4, t4_ols5, t4_ols6, t4_ols7)
+t4_rf  <- list(t4_rf1, t4_rf2, t4_rf3, t4_rf4, t4_rf5, t4_rf6, t4_rf7)
+
 etable(t4_iv1, t4_iv2, t4_iv3, t4_iv4, t4_iv5, t4_iv6, t4_iv7,
-       keep = "%wheat_aid", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
+       keep = "%wheat_aid", dict = t2c_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t4_iv1), kp_f(t4_iv2), kp_f(t4_iv3), kp_f(t4_iv4),
-                                                                kp_f(t4_iv5), kp_f(t4_iv6), kp_f(t4_iv7)))))
+       extralines = c(panel_ab(t4_ols, t4_rf),
+                      fs_rows(list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7), "instrument"),
+                      list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t4_iv1), kp_f(t4_iv2), kp_f(t4_iv3), kp_f(t4_iv4),
+                                                                   kp_f(t4_iv5), kp_f(t4_iv6), kp_f(t4_iv7))))))
 etable(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7,
        keep = "%instrument", dict = t2_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
 ```
 
 
-## Table 5: Placebo Instruments 
+## Table 5: Placebo Instruments
 
 ``` {r table5}
 
@@ -496,6 +545,11 @@ t6_fs4   <- feols(wheat_aid ~ instrument_a4 + .[t6_ctrl4] | risocode + year^wb_r
 t6_ar4   <- ar_ci(list(rf = t6_rf4, fs = t6_fs4,
                        zres = resid(feols(instrument_a4 ~ .[t6_ctrl4] | risocode + year^wb_region, data = nq))), "instrument_a4")
 
+# First stage of each column: coefficient on that column's main instrument (cols. 9-10: first stage of current aid)
+t6_z  <- c("instrument", "instrument_l1", "instrument_a2", "instrument_a4", "instrument", "instrument_ln",
+           "instrument", "instrument", "instrument", "instrument")
+t6_fs <- lapply(list(t6_iv1, t6_iv2, t6_iv3, t6_iv4, t6_iv5, t6_iv6, t6_iv7, t6_iv8, t6_iv9, t6_iv10), fs_of)
+
 # Standardized coefficient of an endogenous regressor: b * sd(x) / sd(y) on the estimation sample
 t6_beta <- function(m, v, data = nq) {
   d <- data[obs(m), ]
@@ -511,7 +565,7 @@ etable(t6_iv1, t6_iv2, t6_iv3, t6_iv4, t6_iv5, t6_iv6, t6_iv7, t6_iv8, t6_iv9, t
        group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"), style.df = style.df(yesNo = c("Yes", "")),
        headers = c("Baseline", "Lagged FAdum", "2-yr avg. FAdum", "4-yr avg. FAdum", "Per capita", "Logs",
                    "No former USSR", "1974-2006", "Add lag", "Add lead"),
-       extralines = list(
+       extralines = c(fs_rows(t6_fs, t6_z), list(
          "Kleibergen-Paap F"     = c(sprintf("%.2f", c(kp_f(t6_iv1), kp_f(t6_iv2), kp_f(t6_iv3), kp_f(t6_iv4),
                                                        kp_f(t6_iv5), kp_f(t6_iv6), kp_f(t6_iv7), kp_f(t6_iv8))), "", ""),
          "AR 90% confidence set" = c("", "", "", t6_ar4, "", "", "", "", "", ""),
@@ -520,7 +574,7 @@ etable(t6_iv1, t6_iv2, t6_iv3, t6_iv4, t6_iv5, t6_iv6, t6_iv7, t6_iv8, t6_iv9, t
                                      t6_beta(t6_iv5, "wheat_aid_pc"), t6_beta(t6_iv6, "ln_wheat_aid"),
                                      t6_beta(t6_iv7, "wheat_aid", filter(nq, !risocode %in% soviet)),
                                      t6_beta(t6_iv8, "wheat_aid", filter(nq, year >= 1974)),
-                                     t6_beta(t6_iv9, "wheat_aid"), t6_beta(t6_iv10, "wheat_aid"))))
+                                     t6_beta(t6_iv9, "wheat_aid"), t6_beta(t6_iv10, "wheat_aid")))))
 ```
 
 ## Extension: detrended instrument
@@ -555,7 +609,8 @@ etable(fs_or, fs_dt, fs_tr, keep = c("%^instrument", "%fadum_trend"), dict = dt_
        digits = "r5", fitstat = ~ n, headers = dt_head)
 etable(iv_or, iv_dt, iv_tr, keep = c("%wheat_aid", "%fadum_trend"), dict = dt_dict, signif.code = t2_stars,
        digits = "r5", fitstat = ~ n, headers = dt_head,
-       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(iv_or), kp_f(iv_dt), kp_f(iv_tr)))))
+       extralines = c(fs_rows(list(fs_or, fs_dt, fs_tr), c("instrument", "instrument_dt", "instrument")),
+                      list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(iv_or), kp_f(iv_dt), kp_f(iv_tr))))))
 
 # 5. Diagnostics for the write-up
 fe_res <- function(v) resid(feols(as.formula(paste(v, "~ 1 | risocode + year^wb_region")), data = nq))
@@ -604,8 +659,9 @@ etable(t2dt_rf1, t2dt_rf2, t2dt_rf3, t2dt_rf4, t2dt_rf5, t2dt_rf6, t2dt_rf7,
 etable(t2dt_iv1, t2dt_iv2, t2dt_iv3, t2dt_iv4, t2dt_iv5, t2dt_iv6, t2dt_iv7,
        keep = "%wheat_aid", dict = dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t2dt_iv1), kp_f(t2dt_iv2), kp_f(t2dt_iv3), kp_f(t2dt_iv4),
-                                                                kp_f(t2dt_iv5), kp_f(t2dt_iv6), kp_f(t2dt_iv7)))))
+       extralines = c(fs_rows(list(t2dt_fs1, t2dt_fs2, t2dt_fs3, t2dt_fs4, t2dt_fs5, t2dt_fs5, t2dt_fs5), "instrument_dt"),
+                      list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t2dt_iv1), kp_f(t2dt_iv2), kp_f(t2dt_iv3), kp_f(t2dt_iv4),
+                                                                   kp_f(t2dt_iv5), kp_f(t2dt_iv6), kp_f(t2dt_iv7))))))
 etable(t2dt_fs1, t2dt_fs2, t2dt_fs3, t2dt_fs4, t2dt_fs5, t2dt_fs5, t2dt_fs5,
        keep = "%instrument_dt", dict = dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t2_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
@@ -658,9 +714,10 @@ etable(t3dt_rf1, t3dt_rf2, t3dt_rf3, t3dt_rf4, t3dt_rf5, t3dt_rf6, t3dt_rf7,
 etable(t3dt_iv1, t3dt_iv2, t3dt_iv3, t3dt_iv4, t3dt_iv5, t3dt_iv6, t3dt_iv7,
        keep = "%wheat_aid", dict = t3dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("AR 90% confidence set" = t3dt_ar,
-                         "Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3dt_iv1), kp_f(t3dt_iv2), kp_f(t3dt_iv3), kp_f(t3dt_iv4),
-                                                                    kp_f(t3dt_iv5), kp_f(t3dt_iv6), kp_f(t3dt_iv7)))))
+       extralines = c(fs_rows(list(t3dt_fs1, t3dt_fs2, t3dt_fs3, t3dt_fs4, t3dt_fs5, t3dt_fs5, t3dt_fs5), "P_dt", digits = 6),
+                      list("AR 90% confidence set" = t3dt_ar,
+                           "Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3dt_iv1), kp_f(t3dt_iv2), kp_f(t3dt_iv3), kp_f(t3dt_iv4),
+                                                                       kp_f(t3dt_iv5), kp_f(t3dt_iv6), kp_f(t3dt_iv7))))))
 etable(t3dt_fs1, t3dt_fs2, t3dt_fs3, t3dt_fs4, t3dt_fs5, t3dt_fs5, t3dt_fs5,
        keep = "%P_dt", dict = t3dt_dict, signif.code = t2_stars, digits = "r6", fitstat = ~ n + r2,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
@@ -704,8 +761,9 @@ etable(t4dt_rf1, t4dt_rf2, t4dt_rf3, t4dt_rf4, t4dt_rf5, t4dt_rf6, t4dt_rf7,
 etable(t4dt_iv1, t4dt_iv2, t4dt_iv3, t4dt_iv4, t4dt_iv5, t4dt_iv6, t4dt_iv7,
        keep = "%wheat_aid", dict = dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t4dt_iv1), kp_f(t4dt_iv2), kp_f(t4dt_iv3), kp_f(t4dt_iv4),
-                                                                kp_f(t4dt_iv5), kp_f(t4dt_iv6), kp_f(t4dt_iv7)))))
+       extralines = c(fs_rows(list(t4dt_fs1, t4dt_fs2, t4dt_fs3, t4dt_fs4, t4dt_fs5, t4dt_fs6, t4dt_fs7), "instrument_dt"),
+                      list("Kleibergen-Paap F" = sprintf("%.2f", c(kp_f(t4dt_iv1), kp_f(t4dt_iv2), kp_f(t4dt_iv3), kp_f(t4dt_iv4),
+                                                                   kp_f(t4dt_iv5), kp_f(t4dt_iv6), kp_f(t4dt_iv7))))))
 etable(t4dt_fs1, t4dt_fs2, t4dt_fs3, t4dt_fs4, t4dt_fs5, t4dt_fs6, t4dt_fs7,
        keep = "%instrument_dt", dict = dt_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n + r2,
        group = t4_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"))
@@ -804,12 +862,17 @@ t6dt_fs4 <- feols(wheat_aid ~ instrument_a4_dt + .[t6_ctrl4] | risocode + year^w
 t6dt_ar4 <- ar_ci(list(rf = t6dt_rf4, fs = t6dt_fs4,
                        zres = resid(feols(instrument_a4_dt ~ .[t6_ctrl4] | risocode + year^wb_region, data = nq))), "instrument_a4_dt")
 
+# First stage of each column: coefficient on that column's main detrended instrument
+t6dt_z  <- c("instrument_dt", "instrument_l1_dt", "instrument_a2_dt", "instrument_a4_dt", "instrument_dt", "instrument_ln_dt",
+             "instrument_dt", "instrument_dt", "instrument_dt", "instrument_dt")
+t6dt_fs <- lapply(list(t6dt_iv1, t6dt_iv2, t6dt_iv3, t6dt_iv4, t6dt_iv5, t6dt_iv6, t6dt_iv7, t6dt_iv8, t6dt_iv9, t6dt_iv10), fs_of)
+
 etable(t6dt_iv1, t6dt_iv2, t6dt_iv3, t6dt_iv4, t6dt_iv5, t6dt_iv6, t6dt_iv7, t6dt_iv8, t6dt_iv9, t6dt_iv10,
        keep = "%wheat_aid", dict = t6_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"), style.df = style.df(yesNo = c("Yes", "")),
        headers = c("Baseline", "Lagged FAdum", "2-yr avg. FAdum", "4-yr avg. FAdum", "Per capita", "Logs",
                    "No former USSR", "1974-2006", "Add lag", "Add lead"),
-       extralines = list(
+       extralines = c(fs_rows(t6dt_fs, t6dt_z), list(
          "Kleibergen-Paap F"     = c(sprintf("%.2f", c(kp_f(t6dt_iv1), kp_f(t6dt_iv2), kp_f(t6dt_iv3), kp_f(t6dt_iv4),
                                                        kp_f(t6dt_iv5), kp_f(t6dt_iv6), kp_f(t6dt_iv7), kp_f(t6dt_iv8))), "", ""),
          "AR 90% confidence set" = c("", "", "", t6dt_ar4, "", "", "", "", "", ""),
@@ -818,7 +881,7 @@ etable(t6dt_iv1, t6dt_iv2, t6dt_iv3, t6dt_iv4, t6dt_iv5, t6dt_iv6, t6dt_iv7, t6d
                                      t6_beta(t6dt_iv5, "wheat_aid_pc"), t6_beta(t6dt_iv6, "ln_wheat_aid"),
                                      t6_beta(t6dt_iv7, "wheat_aid", filter(nq, !risocode %in% soviet)),
                                      t6_beta(t6dt_iv8, "wheat_aid", filter(nq, year >= 1974)),
-                                     t6_beta(t6dt_iv9, "wheat_aid"), t6_beta(t6dt_iv10, "wheat_aid"))))
+                                     t6_beta(t6dt_iv9, "wheat_aid"), t6_beta(t6dt_iv10, "wheat_aid")))))
 ```
 
 ## Export Tables to Overleaf
@@ -851,9 +914,15 @@ ex("table2_A_ols.tex", list(t2_ols1, t2_ols2, t2_ols3, t2_ols4, t2_ols5, t2_ols6
 ex("table2_B_reduced_form.tex", list(t2_rf1, t2_rf2, t2_rf3, t2_rf4, t2_rf5, t2_rf6, t2_rf7),
    keep = "%instrument", dict = t2_dict, group = t2_controls, fitstat = ~ n + r2)
 ex("table2_C_2sls.tex", t2_iv,
-   keep = "%wheat_aid", dict = t2_dict, group = t2_controls, fitstat = ~ n, extralines = kp_row(t2_iv))
+   keep = "%wheat_aid", dict = t2_dict, group = t2_controls, fitstat = ~ n,
+   extralines = c(fs_rows(list(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5), "instrument"), kp_row(t2_iv)))
 ex("table2_D_first_stage.tex", list(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5),
    keep = "%instrument", dict = t2_dict, group = t2_controls, fitstat = ~ n + r2)
+# Combined Table 2: Panels A-D in one table, as in the paper
+ex("table2_combined.tex", t2_iv,
+   keep = "%wheat_aid", dict = t2c_dict, group = t2_controls, fitstat = ~ n,
+   extralines = c(panel_ab(t2_ols, t2_rf),
+                  fs_rows(list(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5), "instrument"), kp_row(t2_iv)))
 
 # Table 3
 t3_iv <- list(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7)
@@ -862,9 +931,15 @@ ex("table3_A_ols.tex", list(t3_ols1, t3_ols2, t3_ols3, t3_ols4, t3_ols5, t3_ols6
 ex("table3_B_reduced_form.tex", list(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7),
    keep = "%us_wheat_lag", dict = t3_dict, group = t3_controls, fitstat = ~ n + r2)
 ex("table3_C_2sls.tex", t3_iv,
-   keep = "%wheat_aid", dict = t3_dict, group = t3_controls, fitstat = ~ n, extralines = kp_row(t3_iv))
+   keep = "%wheat_aid", dict = t3_dict, group = t3_controls, fitstat = ~ n,
+   extralines = c(fs_rows(list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5), "us_wheat_lag", digits = 6), kp_row(t3_iv)))
 ex("table3_D_first_stage.tex", list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5),
    keep = "%us_wheat_lag", dict = t3_dict, group = t3_controls, fitstat = ~ n + r2, digits = "r6")
+# Combined Table 3: Panels A-D in one table
+ex("table3_combined.tex", t3_iv,
+   keep = "%wheat_aid", dict = t3c_dict, group = t3_controls, fitstat = ~ n,
+   extralines = c(panel_ab(t3_ols, t3_rf, z = "us_wheat_lag"),
+                  fs_rows(list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5), "us_wheat_lag", digits = 6), kp_row(t3_iv)))
 
 # Table 4
 t4_iv <- list(t4_iv1, t4_iv2, t4_iv3, t4_iv4, t4_iv5, t4_iv6, t4_iv7)
@@ -873,9 +948,15 @@ ex("table4_A_ols.tex", list(t4_ols1, t4_ols2, t4_ols3, t4_ols4, t4_ols5, t4_ols6
 ex("table4_B_reduced_form.tex", list(t4_rf1, t4_rf2, t4_rf3, t4_rf4, t4_rf5, t4_rf6, t4_rf7),
    keep = "%instrument", dict = t2_dict, group = t4_controls, fitstat = ~ n + r2)
 ex("table4_C_2sls.tex", t4_iv,
-   keep = "%wheat_aid", dict = t2_dict, group = t4_controls, fitstat = ~ n, extralines = kp_row(t4_iv))
+   keep = "%wheat_aid", dict = t2_dict, group = t4_controls, fitstat = ~ n,
+   extralines = c(fs_rows(list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7), "instrument"), kp_row(t4_iv)))
 ex("table4_D_first_stage.tex", list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7),
    keep = "%instrument", dict = t2_dict, group = t4_controls, fitstat = ~ n + r2)
+# Combined Table 4: Panels A-D in one table
+ex("table4_combined.tex", t4_iv,
+   keep = "%wheat_aid", dict = t2c_dict, group = t4_controls, fitstat = ~ n,
+   extralines = c(panel_ab(t4_ols, t4_rf),
+                  fs_rows(list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7), "instrument"), kp_row(t4_iv)))
 
 # Table 5: placebo instruments (standardized coefficients rebuilt from the same models)
 t5_models <- list(t5_wheat, t5_oranges, t5_grapes, t5_lettuce, t5_cotton, t5_onions, t5_grapefruit,
@@ -893,7 +974,8 @@ ex("ext_detrend_first_stage.tex", list(fs_or, fs_dt, fs_tr),
    keep = c("%^instrument", "%fadum_trend"), dict = dt_dict, fitstat = ~ n, headers = dt_head)
 ex("ext_detrend_2sls.tex", list(iv_or, iv_dt, iv_tr),
    keep = c("%wheat_aid", "%fadum_trend"), dict = dt_dict, fitstat = ~ n, headers = dt_head,
-   extralines = kp_row(list(iv_or, iv_dt, iv_tr)))
+   extralines = c(fs_rows(list(fs_or, fs_dt, fs_tr), c("instrument", "instrument_dt", "instrument")),
+                  kp_row(list(iv_or, iv_dt, iv_tr))))
 
 # Table 5 with detrended instruments
 t5dt_models <- list(t5dt_wheat, t5dt_oranges, t5dt_grapes, t5dt_lettuce, t5dt_cotton, t5dt_onions,
