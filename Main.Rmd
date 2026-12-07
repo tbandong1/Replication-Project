@@ -4,8 +4,8 @@ subtitle: "ECON 565 — Development Economics"
 author: "Tristan Bandong, Brock Wright"
 date: "`r format(Sys.Date(), '%B %d, %Y')`"
 output:
-  pdf_document: default
   html_document: default
+  pdf_document: default
 ---
 
 ```{r setup, include = FALSE}
@@ -114,16 +114,7 @@ setFixest_estimation(fixef.rm = "none", fixef.tol = 1e-10)
 spec <- function(dv, ctrl = NULL, lag = FALSE)
   list(dv = dv, ctrl = c(if (lag) paste0(dv, "_lag"), ctrl))
 
-fit_col <- function(s, z, fe, data = nq) {
-  rhs <- paste(c("1", s$ctrl), collapse = " + ")
-  fml <- function(lhs, x) as.formula(paste(lhs, "~", x, "+", rhs, "|", fe))
-  list(ols = feols(fml(s$dv, "wheat_aid"),             data = data, cluster = ~risocode, ssc = ssc_reg),
-       rf  = feols(fml(paste0(s$dv, "_x1000"), z),     data = data, cluster = ~risocode, ssc = ssc_reg),
-       fs  = feols(fml("wheat_aid", z),                data = data, cluster = ~risocode, ssc = ssc_reg),
-       iv  = feols(as.formula(paste(s$dv, "~", rhs, "|", fe, "| wheat_aid ~", z)),
-                   data = data, cluster = ~risocode, ssc = ssc_iv),
-       zres = resid(feols(fml(z, "1"), data = data)))           # instrument net of controls, for AR
-}
+
 
 # Kleibergen-Paap F with ivreg2's scaling (N-L)/N * (G-1)/G, as reported in the paper
 kp_f <- function(iv) {
@@ -133,47 +124,7 @@ kp_f <- function(iv) {
   unname(fitstat(iv, "ivwald1")[[1]]$stat) * (N - L) / N * (G - 1) / G
 }
 
-# Anderson-Rubin confidence set (cluster-robust), from the reduced form and first stage:
-# all b with (pi_y - b pi_x)^2 <= crit * Var(pi_y - b pi_x)
-ar_ci <- function(m, z, level = 0.90) {
-  zt  <- m$zres; szz <- sum(zt^2); g <- nq$risocode[obs(m$fs)]
-  py  <- coef(m$rf)[[z]] / 1000; px <- coef(m$fs)[[z]]
-  sy  <- rowsum(zt * resid(m$rf) / 1000, g); sx <- rowsum(zt * resid(m$fs), g)
-  Vyy <- sum(sy^2) / szz^2; Vxx <- sum(sx^2) / szz^2; Vxy <- sum(sy * sx) / szz^2
-  crit <- qchisq(level, 1)
-  a <- px^2 - crit * Vxx; b <- -2 * (py * px - crit * Vxy); k <- py^2 - crit * Vyy
-  disc <- b^2 - 4 * a * k
-  if (disc < 0) return(if (a < 0) "(-Inf, Inf)" else "empty")
-  r <- sort((-b + c(-1, 1) * sqrt(disc)) / (2 * a))
-  if (a > 0) sprintf("[%.5f, %.5f]", r[1], r[2])
-  else       sprintf("(-Inf, %.5f] U [%.5f, Inf)", r[1], r[2])
-}
 
-# Table cells
-stars <- function(p) ifelse(p < 0.01, "***", ifelse(p < 0.05, "**", ifelse(p < 0.10, "*", "")))
-cell  <- function(m, v, d = 5)
-  sprintf(paste0("%.", d, "f%s (%.", d, "f)"), coef(m)[[v]], stars(pvalue(m)[[v]]), se(m)[[v]])
-
-dv_lab <- c(any_war = "Any conflict", intra_state = "Intrastate", inter_state = "Interstate")
-yn     <- function(cols) ifelse(seq_len(7) %in% cols, "Yes", "")
-
-make_table <- function(fits, specs, z, ctrl_rows, d_fs = 5, ar = FALSE) {
-  col  <- function(f) vapply(fits, f, character(1))
-  rows <- c(
-    list("Dependent variable"                 = unname(dv_lab[vapply(specs, `[[`, "", "dv")]),
-         "**Panel A. OLS**: US wheat aid"     = col(function(m) cell(m$ols, "wheat_aid")),
-         "**Panel B. Reduced form (×1,000)**" = col(function(m) cell(m$rf, z)),
-         "**Panel C. 2SLS**: US wheat aid"    = col(function(m) cell(m$iv, "fit_wheat_aid"))),
-    if (ar) list("AR 90% confidence set"      = col(function(m) ar_ci(m, z))),
-    list("**Panel D. First stage**"           = col(function(m) cell(m$fs, z, d_fs)),
-         "Kleibergen-Paap F"                  = col(function(m) sprintf("%.2f", kp_f(m$iv))),
-         "Observations"                       = col(function(m) format(nobs(m$iv), big.mark = ",")),
-         "Country FE"                         = yn(1:7)),
-    ctrl_rows)
-  tab <- do.call(rbind, rows)
-  colnames(tab) <- paste0("(", 1:7, ")")
-  tab
-}
 
 
 # Standardized coefficient: b * sd(x) / sd(y) on the estimation sample
@@ -229,7 +180,7 @@ t2_ols4 <- feols(any_war ~ wheat_aid + .[c4] | risocode + year^wb_region, data =
 t2_ols5 <- feols(any_war ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
 t2_ols6 <- feols(intra_state ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
 t2_ols7 <- feols(inter_state ~ wheat_aid + .[c5] | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
-
+t2_ols7
 
 # Panel B: reduced form (outcomes x 1,000)
 t2_rf1 <- feols(any_war_x1000 ~ instrument | risocode + year^wb_region, data = nq, cluster = ~risocode, ssc = ssc_reg)
@@ -342,12 +293,7 @@ t3_fs3 <- feols(wheat_aid ~ us_wheat_lag + .[u3] | risocode, data = nq, cluster 
 t3_fs4 <- feols(wheat_aid ~ us_wheat_lag + .[u4] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
 t3_fs5 <- feols(wheat_aid ~ us_wheat_lag + .[u5] | risocode, data = nq, cluster = ~risocode, ssc = ssc_reg)
 
-# Anderson-Rubin 90% confidence sets: ar_ci() needs the reduced form, the first stage,
-# and the instrument net of each column's controls and country FE
-ar_t3 <- function(rf, fs, ctrl)
-  ar_ci(list(rf = rf, fs = fs, zres = resid(feols(us_wheat_lag ~ .[ctrl] | risocode, data = nq))), "us_wheat_lag")
-t3_ar <- c(ar_t3(t3_rf1, t3_fs1, u1), ar_t3(t3_rf2, t3_fs2, u2), ar_t3(t3_rf3, t3_fs3, u3), ar_t3(t3_rf4, t3_fs4, u4),
-           ar_t3(t3_rf5, t3_fs5, u5), ar_t3(t3_rf6, t3_fs5, u5), ar_t3(t3_rf7, t3_fs5, u5))
+
 
 # Control-indicator rows (controls here are uninteracted, and country characteristics x linear trend)
 t3_controls <- list(
@@ -373,8 +319,7 @@ etable(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7,
 etable(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7,
        keep = "%wheat_aid", dict = t3_dict, signif.code = t2_stars, digits = "r5", fitstat = ~ n,
        group = t3_controls, style.df = style.df(yesNo = c("Yes", "")), headers = paste0("(", 1:7, ")"),
-       extralines = list("AR 90% confidence set" = t3_ar,
-                         "Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3_iv1), kp_f(t3_iv2), kp_f(t3_iv3), kp_f(t3_iv4),
+       extralines = list("Kleibergen-Paap F"     = sprintf("%.2f", c(kp_f(t3_iv1), kp_f(t3_iv2), kp_f(t3_iv3), kp_f(t3_iv4),
                                                                     kp_f(t3_iv5), kp_f(t3_iv6), kp_f(t3_iv7)))))
 etable(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5,
        keep = "%us_wheat_lag", dict = t3_dict, signif.code = t2_stars, digits = "r6", fitstat = ~ n + r2,
@@ -578,4 +523,93 @@ etable(t5dt_wheat, t5dt_oranges, t5dt_grapes, t5dt_lettuce, t5dt_cotton, t5dt_on
                                              beta_cell(t5dt_cabbages, "dt_Cabbages"), beta_cell(t5dt_watermelon, "dt_Watermelons"),
                                              beta_cell(t5dt_carrots, "dt_Carrots_turnips"),
                                              beta_cell(t5dt_peaches, "dt_Peaches_nectarines"))))
+```
+
+
+## Export tables to LaTeX (for the Overleaf slide deck)
+
+Each panel is written to its own `.tex` file in `tables/`. Upload that folder to
+Overleaf and put `\input{tables/<file>.tex}` inside a frame.
+
+```{r export_tex}
+dir.create("tables", showWarnings = FALSE)
+
+# Shared settings for every exported table. The adjustbox shrinks a table to the
+# slide width only when it is too wide. Columns are numbered (1), (2), ... by default.
+ex <- function(file, models, ..., digits = "r5", headers = NULL) {    # etable numbers the columns itself
+  do.call(etable, c(list(models), list(...),
+                    list(signif.code = t2_stars, digits = digits, headers = headers,
+                         style.tex = style.tex("base", yesNo = c("Yes", "")),
+                         adjustbox = "max width=\\linewidth, max totalheight=0.7\\textheight, keepaspectratio, center",
+                         tex = TRUE, file = file.path("tables", file), replace = TRUE)))
+}
+kp_row <- function(models) list("Kleibergen-Paap F" = sprintf("%.2f", sapply(models, kp_f)))
+
+# Table 1: descriptive statistics
+writeLines(kable(table1, format = "latex", booktabs = TRUE, digits = 3, format.args = list(big.mark = ",")),
+           file.path("tables", "table1_descriptives.tex"))
+
+# Table 2
+t2_iv <- list(t2_iv1, t2_iv2, t2_iv3, t2_iv4, t2_iv5, t2_iv6, t2_iv7)
+ex("table2_A_ols.tex", list(t2_ols1, t2_ols2, t2_ols3, t2_ols4, t2_ols5, t2_ols6, t2_ols7),
+   keep = "%wheat_aid", dict = t2_dict, group = t2_controls, fitstat = ~ n + r2)
+ex("table2_B_reduced_form.tex", list(t2_rf1, t2_rf2, t2_rf3, t2_rf4, t2_rf5, t2_rf6, t2_rf7),
+   keep = "%instrument", dict = t2_dict, group = t2_controls, fitstat = ~ n + r2)
+ex("table2_C_2sls.tex", t2_iv,
+   keep = "%wheat_aid", dict = t2_dict, group = t2_controls, fitstat = ~ n, extralines = kp_row(t2_iv))
+ex("table2_D_first_stage.tex", list(t2_fs1, t2_fs2, t2_fs3, t2_fs4, t2_fs5, t2_fs5, t2_fs5),
+   keep = "%instrument", dict = t2_dict, group = t2_controls, fitstat = ~ n + r2)
+
+# Table 3
+t3_iv <- list(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7)
+ex("table3_A_ols.tex", list(t3_ols1, t3_ols2, t3_ols3, t3_ols4, t3_ols5, t3_ols6, t3_ols7),
+   keep = "%wheat_aid", dict = t3_dict, group = t3_controls, fitstat = ~ n + r2)
+ex("table3_B_reduced_form.tex", list(t3_rf1, t3_rf2, t3_rf3, t3_rf4, t3_rf5, t3_rf6, t3_rf7),
+   keep = "%us_wheat_lag", dict = t3_dict, group = t3_controls, fitstat = ~ n + r2)
+ex("table3_C_2sls.tex", t3_iv,
+   keep = "%wheat_aid", dict = t3_dict, group = t3_controls, fitstat = ~ n, extralines = kp_row(t3_iv))
+ex("table3_D_first_stage.tex", list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5),
+   keep = "%us_wheat_lag", dict = t3_dict, group = t3_controls, fitstat = ~ n + r2, digits = "r6")
+
+# Table 4
+t4_iv <- list(t4_iv1, t4_iv2, t4_iv3, t4_iv4, t4_iv5, t4_iv6, t4_iv7)
+ex("table4_A_ols.tex", list(t4_ols1, t4_ols2, t4_ols3, t4_ols4, t4_ols5, t4_ols6, t4_ols7),
+   keep = "%wheat_aid", dict = t2_dict, group = t4_controls, fitstat = ~ n + r2)
+ex("table4_B_reduced_form.tex", list(t4_rf1, t4_rf2, t4_rf3, t4_rf4, t4_rf5, t4_rf6, t4_rf7),
+   keep = "%instrument", dict = t2_dict, group = t4_controls, fitstat = ~ n + r2)
+ex("table4_C_2sls.tex", t4_iv,
+   keep = "%wheat_aid", dict = t2_dict, group = t4_controls, fitstat = ~ n, extralines = kp_row(t4_iv))
+ex("table4_D_first_stage.tex", list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7),
+   keep = "%instrument", dict = t2_dict, group = t4_controls, fitstat = ~ n + r2)
+
+# Table 5: placebo instruments (standardized coefficients rebuilt from the same models)
+t5_models <- list(t5_wheat, t5_oranges, t5_grapes, t5_lettuce, t5_cotton, t5_onions, t5_grapefruit,
+                  t5_cabbages, t5_watermelon, t5_carrots, t5_peaches)
+ex("table5_placebo.tex", t5_models,
+   keep = c("%^instrument$", "%^placebo_"), dict = t5_dict, fitstat = ~ n + r2,
+   group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"),
+   headers = c("None", gsub("_", " ", crops)),
+   extralines = list(
+     "Std. coef.: wheat"   = sapply(t5_models, beta_cell, v = "instrument"),
+     "Std. coef.: placebo" = c("", mapply(beta_cell, t5_models[-1], paste0("placebo_", crops)))))
+
+# Extension: detrended instrument
+ex("ext_detrend_first_stage.tex", list(fs_or, fs_dt, fs_tr),
+   keep = c("%^instrument", "%fadum_trend"), dict = dt_dict, fitstat = ~ n, headers = dt_head)
+ex("ext_detrend_2sls.tex", list(iv_or, iv_dt, iv_tr),
+   keep = c("%wheat_aid", "%fadum_trend"), dict = dt_dict, fitstat = ~ n, headers = dt_head,
+   extralines = kp_row(list(iv_or, iv_dt, iv_tr)))
+
+# Table 5 with detrended instruments
+t5dt_models <- list(t5dt_wheat, t5dt_oranges, t5dt_grapes, t5dt_lettuce, t5dt_cotton, t5dt_onions,
+                    t5dt_grapefruit, t5dt_cabbages, t5dt_watermelon, t5dt_carrots, t5dt_peaches)
+ex("table5_placebo_detrended.tex", t5dt_models,
+   keep = "%^dt_", dict = t5dt_dict, fitstat = ~ n + r2,
+   group = list("Table 2 col. 6 controls" = "_fadum_avg$|^all_|_y[0-9]+$"),
+   headers = c("None", gsub("_", " ", crops)),
+   extralines = list(
+     "Std. coef.: detrended wheat"   = sapply(t5dt_models, beta_cell, v = "dt_wheat"),
+     "Std. coef.: detrended placebo" = c("", mapply(beta_cell, t5dt_models[-1], paste0("dt_", crops)))))
+
+list.files("tables")
 ```

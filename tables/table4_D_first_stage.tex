@@ -1,0 +1,39 @@
+
+\begingroup
+\centering
+\begin{adjustbox}{max width=\linewidth, max totalheight=0.7\textheight, keepaspectratio, center}
+   \begin{tabular}{lccccccc}
+      \tabularnewline \midrule \midrule
+      Dependent Variable: & \multicolumn{7}{c}{US wheat aid}\\
+      Model:                                           & (1)            & (2)            & (3)             & (4)             & (5)             & (6)             & (7)\\  
+      \midrule
+      \emph{Variables}\\
+      Lag US wheat prod. x avg. prob.                  & 0.00233$^{**}$ & 0.00347$^{**}$ & 0.00346$^{***}$ & 0.00332$^{***}$ & 0.00362$^{***}$ & 0.00357$^{***}$ & 0.00349$^{***}$\\   
+                                                       & (0.00103)      & (0.00136)      & (0.00128)       & (0.00098)       & (0.00111)       & (0.00109)       & (0.00099)\\   
+      Lagged dependent variable                        & Yes            & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      US real per capita GDP × avg. prob.              &                & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      US Democratic president × avg. prob.             &                & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      Oil price × avg. prob.                           &                & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      Monthly recipient temperature and precipitation  &                &                & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      Monthly weather × avg. prob.                     &                &                & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      Avg. US military aid × year FE                   &                &                &                 & Yes             & Yes             & Yes             & Yes\\  
+      Avg. US economic aid (net of food aid) × year FE &                &                &                 & Yes             & Yes             & Yes             & Yes\\  
+      Avg. recipient per capita GDP × year FE          &                &                &                 & Yes             & Yes             & Yes             & Yes\\  
+      Avg. recipient cereal imports × year FE          &                &                &                 &                 & Yes             & Yes             & Yes\\  
+      Avg. recipient cereal production × year FE       &                &                &                 &                 & Yes             & Yes             & Yes\\  
+      \midrule
+      \emph{Fixed-effects}\\
+      Country                                          & Yes            & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      Region-year                                      & Yes            & Yes            & Yes             & Yes             & Yes             & Yes             & Yes\\  
+      \midrule
+      \emph{Fit statistics}\\
+      Observations                                     & 4,071          & 4,071          & 4,071           & 4,071           & 4,071           & 4,071           & 4,071\\  
+      R$^2$                                            & 0.50856        & 0.51686        & 0.52468         & 0.53791         & 0.54401         & 0.54356         & 0.54651\\  
+      \midrule \midrule
+      \multicolumn{8}{l}{\emph{Clustered (Country) standard-errors in parentheses}}\\
+      \multicolumn{8}{l}{\emph{Signif. Codes: ***: 0.01, **: 0.05, *: 0.1}}\\
+   \end{tabular}
+\end{adjustbox}
+\par\endgroup
+
+
