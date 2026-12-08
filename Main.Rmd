@@ -18,6 +18,8 @@ library(knitr)
 
 
 ## Data
+The data chunk imports the dataset and modifies it to be fit for analysis. Wheat aid and wheat production are rescaled to be in the thousands of tons. One year lags are created for wheat production and the three possible conflict outcomes (any conflict, intrastate, and interstate). The instrument, wheat production, is built as the 1-year-lagged wheat production times fadum_avg (the share of years from 1971 to 2006 in which a country received any food aid). The controls are built as weather times fadum_avg, US-level controls times fadum_avg, country characeristics times year dummies, country characteristics times the linear trend, and region-specific trends.
+In addition, control sets c2-c5 and u1-u5 are defined for tables 2, 3, and 4. The dataset is modified to drop incomplete rows to get the 4089 observations noted in the original paper. The placebo crops used for table 5 are built in to t5_data as lagged US production of placebo crop times fadum_avg (same as the instrument).
 
 ```{r data}
 months <- c("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -61,6 +63,7 @@ for (p in names(ints)) {
 for (r in sort(unique(nq$region_id))) nq[[paste0("rtrend_", r)]] <- nq$trend * (nq$region_id == r)
 rtrend <- grep("^rtrend_", names(nq), value = TRUE)
 
+# builds column names for characteristics x year fixed-effects controls
 yfe <- function(p) paste0(p, "_y", 2:36)
 
 # Cumulative control sets Tables 2 and 4 
@@ -101,10 +104,7 @@ t5_data <- nq %>%
 
 ## Estimation helpers
 
-Each column runs the four regressions in the paper's panels: OLS, reduced
-form (outcome × 1,000), 2SLS and first stage. All use country fixed effects
-and cluster by country. The small-sample settings match Stata: `reg` for OLS,
-first stage and reduced form; `ivreg2` for 2SLS.
+The helpers block builds small functions that originate from the converted .do file that are necessary to accurately replicate tables. The first is a function for calculating the Kleibergen-Paap F statistic, adjusted to match Stata's small-sample correction. Next, coef_rows, fs_rows, and panel_ab format the coefficients, standard errors and stars as extra rows so the OLS, reduced form and first stage panels can sit inside the 2SLS table. "beta_cell" is a function that standardizes coefficient results and formats it into text for the table cell; its used in table 5 as each placebo crop is measured in very different units and quantities, so raw coefficients cannot be compared across columns. 
 
 ```{r helpers}
 
@@ -150,6 +150,7 @@ beta_cell <- function(m, v) {
 ```
 
 ## Table 1: Descriptive statistics
+Table 1 is constructed in this block and provides descriptive statistics for the conflict, onset/offset, aid and instrumental variables. We use the kable() function to match the stylization used in the original paper, over a typical R table layout.
 
 ```{r table1}
 t1 <- nq %>%
@@ -180,7 +181,7 @@ kable(table1, digits = 3, format.args = list(big.mark = ","),
 
 ## Table 2: Food aid and conflict, instrument = lagged US wheat production × avg. prob. of any US food aid
 
-Fixed effects: country and region × year.
+Table 2 is the main, baseline results that replicate the results from table 2 in Nunn and Qian's work. Like Nunn and Qian, results are divided into 4 panels; OLS, reduced form, 2SLS, and first stage, all across 7 columns that vary in controls (columns 1-5) and whether conflict is interstate or instrastate (6-7). This table defines the labels and star cutoffs used in formatting for all future tables. Tables are shown using a more advanced version of the etable function that allows us to list all differing controls and panels for all 7 columns. The block ends with a check that 2SLS equals the reduced form divided by the first stage.
 
 ```{r table2}
 
@@ -269,10 +270,7 @@ coef(t2_iv6)["fit_wheat_aid"]
 
 ## Table 3: Uninteracted instrument, lagged US wheat production
 
-The instrument only varies over time, so region × year FE would absorb it.
-Region-specific linear time trends replace them, and the country
-characteristics are interacted with a linear trend instead of year FE.
-Panel C adds Anderson-Rubin 90% confidence sets because the first stage is weak.
+Table 3 recreates the same 4 panels from table 2, but this time the instrument is lagged US wheat production by itself, instead of interacted with the shares of years a country recieved aid. This table uses country fixed effects plus region trends as controls, which were defined in the data chunk as u1-u5.
 
 ```{r table3}
 
@@ -354,7 +352,7 @@ etable(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5,
 
 ## Table 4: Controlling for lagged conflict
 
-Same as Table 2, plus the one-year lag of each column's dependent variable.
+Table 4 recreates the baselines in table 2 again, but now adding a one-year lag of each column's outcome as a control.
 
 ```{r table4}
 # including one-year lag of each column's own dependent variable
@@ -423,6 +421,8 @@ etable(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7,
 
 ## Table 5: Placebo Instruments
 
+Table 5 recreates the placebo tests, where different crops are used as placebo instruments. We start with the reduced form of intrastate conflict on the wheat instrument, then add each placebo crop per columns. We use beta_cell from helpers to standardize these coefficients. 
+
 ``` {r table5}
 
 
@@ -465,6 +465,7 @@ etable(t5_wheat, t5_oranges, t5_grapes, t5_lettuce, t5_cotton, t5_onions, t5_gra
 
 
 ## Extension: detrended instrument
+This block defines our extension, detrending wheat production by removing a linear year trend from lagged wheat production. The (detrended) instrument is rebuilt as $instrument_{dt} = P_{dt} \times fadum_{avg}$. The last line addes labels for the detrended tables that follow.
 
 ```{r detrend}
 # Lagged US wheat production minus its linear trend
@@ -483,6 +484,8 @@ dt_dict <- c(t2_dict, instrument_dt = "Detrended instrument")
 ```
 
 ## Rerunning Table 2 using the detrended instrument
+
+The baseline estimates from Table 2 are ran again, this time using the detrended instrument. The OLS panel is not rerun, as it doesn't use an instrument, so only the reduced form, 2SLS, and first stage are included.
 
 ```{r table2_dt}
 # Table 2 with the detrended instrument (instrument_dt = P_dt x avg prob), same controls, FE, settings as OG
@@ -527,7 +530,7 @@ etable(t2dt_fs1, t2dt_fs2, t2dt_fs3, t2dt_fs4, t2dt_fs5, t2dt_fs5, t2dt_fs5,
 ```
 
 # Rerunning Table 3 using the detrended instrument
-
+Table 3 is reran using the detrended instrument $P_{dt}$ as the uninteracted instrument.
 
 ```{r table3_dt}
 # Table 3 with the detrended (uninteracted) instrument P_dt using same controls (u1-u5), country FE and display settings
@@ -577,6 +580,8 @@ etable(t3dt_fs1, t3dt_fs2, t3dt_fs3, t3dt_fs4, t3dt_fs5, t3dt_fs5, t3dt_fs5,
 
 ## Rerunning Table 4 using the detrended instrument
 
+Table 4 is reran again using the detrended instrument.
+
 ```{r table4_dt}
 # Table 4 with the detrended instrument
 
@@ -623,6 +628,7 @@ etable(t4dt_fs1, t4dt_fs2, t4dt_fs3, t4dt_fs4, t4dt_fs5, t4dt_fs6, t4dt_fs7,
 
 
 ## Rerunning Table 5 using the detrended instrument
+Table 5 is reran, with the wheat series detrended as well as each placebo crop series, with each multiplied by fadum_avg.
 
 ```{r table5_dt}
 
@@ -673,6 +679,7 @@ etable(t5dt_wheat, t5dt_oranges, t5dt_grapes, t5dt_lettuce, t5dt_cotton, t5dt_on
 
 
 ## Export Tables to Overleaf
+This block writes latex versions of every table and all panels and exports them to Overleaf to be used in our presentation. 
 
 
 ```{r export_tex}
