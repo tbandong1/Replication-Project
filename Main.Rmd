@@ -132,10 +132,6 @@ first stage and reduced form; `ivreg2` for 2SLS.
 
 setFixest_estimation(fixef.rm = "none", fixef.tol = 1e-10)
 
-spec <- function(dv, ctrl = NULL, lag = FALSE)
-  list(dv = dv, ctrl = c(if (lag) paste0(dv, "_lag"), ctrl))
-
-
 
 # Kleibergen-Paap F with ivreg2's scaling (N-L)/N * (G-1)/G, as reported in the paper
 kp_f <- function(iv) {
