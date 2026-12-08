@@ -742,12 +742,19 @@ dir.create("tables", showWarnings = FALSE)
 # Shared settings for every exported table. The adjustbox shrinks a table to the
 # slide width only when it is too wide. Columns are numbered (1), (2), ... by default.
 ex <- function(file, models, ..., digits = "r5", headers = NULL) {    # etable numbers the columns itself
+  path <- file.path("tables", file)
   do.call(etable, c(list(models), list(...),
                     list(signif.code = t2_stars, digits = digits, headers = headers,
                          style.tex = style.tex("base", yesNo = c("Yes", "")),
                          adjustbox = "max width=\\linewidth, max totalheight=0.7\\textheight, keepaspectratio, center",
-                         tex = TRUE, file = file.path("tables", file), replace = TRUE)))
+                         tex = TRUE, file = path, replace = TRUE)))
+  # Blank out the s.e. row labels ("Panel A: s.e.", "Panel B: s.e.", "First stage: s.e."):
+  # the parentheses already mark those rows as standard errors. etable needs unique row names,
+  # so the labels are removed from the written file instead.
+  tex <- readLines(path, warn = FALSE)
+  writeLines(gsub("(Panel [AB]|First stage): s\\.e\\.", "", tex, useBytes = TRUE), path, useBytes = TRUE)
 }
+
 kp_row <- function(models) list("Kleibergen-Paap F" = sprintf("%.2f", sapply(models, kp_f)))
 
 # Table 1: descriptive statistics
@@ -779,20 +786,37 @@ ex("table2_detrended_combined.tex", t2dt_iv,
 # Table 3
 t3_iv <- list(t3_iv1, t3_iv2, t3_iv3, t3_iv4, t3_iv5, t3_iv6, t3_iv7)
 
-# Combined Table 3: Panels A-D in one table
 ex("table3_combined.tex", t3_iv,
    keep = "%wheat_aid", dict = t3c_dict, group = t3_controls, fitstat = ~ n,
    extralines = c(panel_ab(t3_ols, t3_rf, z = "us_wheat_lag"),
                   fs_rows(list(t3_fs1, t3_fs2, t3_fs3, t3_fs4, t3_fs5, t3_fs5, t3_fs5), "us_wheat_lag", digits = 6), kp_row(t3_iv)))
 
+# Combined Table 3 with the detrended instrument P_dt (lagged US wheat production minus its linear trend)
+t3dt_iv <- list(t3dt_iv1, t3dt_iv2, t3dt_iv3, t3dt_iv4, t3dt_iv5, t3dt_iv6, t3dt_iv7)
+t3dt_rf <- list(t3dt_rf1, t3dt_rf2, t3dt_rf3, t3dt_rf4, t3dt_rf5, t3dt_rf6, t3dt_rf7)
+ex("table3_detrended_combined.tex", t3dt_iv,
+   keep = "%wheat_aid", dict = t3c_dict, group = t3_controls, fitstat = ~ n,
+   extralines = c(panel_ab(t3_ols, t3dt_rf, z = "P_dt"),
+                  fs_rows(list(t3dt_fs1, t3dt_fs2, t3dt_fs3, t3dt_fs4, t3dt_fs5, t3dt_fs5, t3dt_fs5), "P_dt", digits = 6),
+                  kp_row(t3dt_iv)))
+
 # Table 4
 t4_iv <- list(t4_iv1, t4_iv2, t4_iv3, t4_iv4, t4_iv5, t4_iv6, t4_iv7)
 
-# Combined Table 4: Panels A-D in one table
 ex("table4_combined.tex", t4_iv,
    keep = "%wheat_aid", dict = t2c_dict, group = t4_controls, fitstat = ~ n,
    extralines = c(panel_ab(t4_ols, t4_rf),
                   fs_rows(list(t4_fs1, t4_fs2, t4_fs3, t4_fs4, t4_fs5, t4_fs6, t4_fs7), "instrument"), kp_row(t4_iv)))
+
+
+# Combined Table 4 with the detrended instrument (each column also controls for its own lagged outcome)
+t4dt_iv <- list(t4dt_iv1, t4dt_iv2, t4dt_iv3, t4dt_iv4, t4dt_iv5, t4dt_iv6, t4dt_iv7)
+t4dt_rf <- list(t4dt_rf1, t4dt_rf2, t4dt_rf3, t4dt_rf4, t4dt_rf5, t4dt_rf6, t4dt_rf7)
+ex("table4_detrended_combined.tex", t4dt_iv,
+   keep = "%wheat_aid", dict = t2c_dict, group = t4_controls, fitstat = ~ n,
+   extralines = c(panel_ab(t4_ols, t4dt_rf, z = "instrument_dt"),
+                  fs_rows(list(t4dt_fs1, t4dt_fs2, t4dt_fs3, t4dt_fs4, t4dt_fs5, t4dt_fs6, t4dt_fs7), "instrument_dt"),
+                  kp_row(t4dt_iv)))
 
 # Table 5: placebo instruments (standardized coefficients rebuilt from the same models)
 t5_models <- list(t5_wheat, t5_oranges, t5_grapes, t5_lettuce, t5_cotton, t5_onions, t5_grapefruit,

@@ -1,0 +1,47 @@
+
+\begingroup
+\centering
+\begin{adjustbox}{max width=\linewidth, max totalheight=0.7\textheight, keepaspectratio, center}
+   \begin{tabular}{lccccccc}
+      \tabularnewline \midrule \midrule
+      Dependent Variables: & \multicolumn{5}{c}{Any conflict} & Intrastate & Interstate\\
+      Model:                                           & (1)           & (2)            & (3)            & (4)             & (5)             & (6)            & (7)\\  
+      \midrule
+      \emph{Variables}\\
+      Panel A (OLS): US wheat aid                      & -0.00003      & -0.00004       & -0.00003       & -0.00004        & -0.00006        & -0.00004       & -0.00006**\\  
+                                          & (0.00008)     & (0.00008)      & (0.00007)      & (0.00008)       & (0.00008)       & (0.00008)      & (0.00003)\\  
+      Panel A: R-squared                               & 0.664         & 0.665          & 0.669          & 0.677           & 0.684           & 0.677          & 0.470\\  
+      Panel B (reduced form x 1,000): instrument       & 0.00533***    & 0.00600***     & 0.00615***     & 0.00692***      & 0.00643***      & 0.00563***     & -0.00114\\  
+                                          & (0.00140)     & (0.00149)      & (0.00154)      & (0.00204)       & (0.00206)       & (0.00214)      & (0.00085)\\  
+      Panel B: R-squared                               & 0.665         & 0.666          & 0.670          & 0.678           & 0.685           & 0.678          & 0.469\\  
+      Panel C (2SLS): US wheat aid                     & 0.00147$^{*}$ & 0.00165$^{**}$ & 0.00170$^{**}$ & 0.00199$^{***}$ & 0.00169$^{***}$ & 0.00150$^{**}$ & -0.00031\\   
+                                                       & (0.00082)     & (0.00071)      & (0.00067)      & (0.00068)       & (0.00062)       & (0.00064)      & (0.00026)\\   
+      Lagged dependent variable                        & Yes           & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      US real per capita GDP × avg. prob.              &               & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      US Democratic president × avg. prob.             &               & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      Oil price × avg. prob.                           &               & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      Monthly recipient temperature and precipitation  &               &                & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      Monthly weather × avg. prob.                     &               &                & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      Avg. US military aid × year FE                   &               &                &                & Yes             & Yes             & Yes            & Yes\\  
+      Avg. US economic aid (net of food aid) × year FE &               &                &                & Yes             & Yes             & Yes            & Yes\\  
+      Avg. recipient per capita GDP × year FE          &               &                &                & Yes             & Yes             & Yes            & Yes\\  
+      Avg. recipient cereal imports × year FE          &               &                &                &                 & Yes             & Yes            & Yes\\  
+      Avg. recipient cereal production × year FE       &               &                &                &                 & Yes             & Yes            & Yes\\  
+      First stage: instrument                          & 0.00363*      & 0.00363**      & 0.00362***     & 0.00348***      & 0.00380***      & 0.00375***     & 0.00366***\\  
+                                      & (0.00188)     & (0.00141)      & (0.00133)      & (0.00101)       & (0.00115)       & (0.00112)      & (0.00102)\\  
+      Kleibergen-Paap F                                & 3.41          & 6.03           & 6.68           & 10.39           & 9.42            & 9.51           & 10.95\\  
+      \midrule
+      \emph{Fixed-effects}\\
+      Country                                          & Yes           & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      Region-year                                      & Yes           & Yes            & Yes            & Yes             & Yes             & Yes            & Yes\\  
+      \midrule
+      \emph{Fit statistics}\\
+      Observations                                     & 4,071         & 4,071          & 4,071          & 4,071           & 4,071           & 4,071          & 4,071\\  
+      \midrule \midrule
+      \multicolumn{8}{l}{\emph{Clustered (Country) standard-errors in parentheses}}\\
+      \multicolumn{8}{l}{\emph{Signif. Codes: ***: 0.01, **: 0.05, *: 0.1}}\\
+   \end{tabular}
+\end{adjustbox}
+\par\endgroup
+
+
